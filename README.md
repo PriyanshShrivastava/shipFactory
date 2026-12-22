@@ -109,6 +109,8 @@ The offline engine demonstrates these handoffs with a fixed task. For a custom i
 
 ## Contributing
 
+PRs include test output and visual evidence. Maintainers can enable advisory review with the `GEMINI_API_KEY` Actions secret and disable it with `SHIPFACTORY_AI_REVIEW=false`. See [review setup and cost limits](docs/pr-evidence.md).
+
 ```sh
 ./scripts/setup
 ./scripts/check
