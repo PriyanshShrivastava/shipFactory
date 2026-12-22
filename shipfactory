@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 
 
+from factory import providers
+
 ROOT = Path(__file__).resolve().parent
 TEMPLATE = ROOT / "plugins/shipfactory/skills/plan/delivery-plan.md"
 DEMO = ROOT / "docs/demo-plan.md"
@@ -32,6 +34,7 @@ def review_repository(target, agent):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    providers.register(commands)
     commands.add_parser("demo", help="Show a filled-in example plan")
     plan = commands.add_parser("plan", help="Create a planning worksheet for a brief")
     source = plan.add_mutually_exclusive_group(required=True)
@@ -43,6 +46,8 @@ def main():
     args = parser.parse_args()
 
     try:
+        if args.command in {"doctor", "ask"}:
+            return providers.dispatch(args)
         if args.command == "review":
             review_repository(args.repo, args.agent)
         if args.command == "demo":
