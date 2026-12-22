@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import tempfile
 
-from . import providers
+from . import guardrails, providers
 
 SKILLS = Path(__file__).resolve().parents[1] / "plugins/shipfactory/skills"
 ROLES = {
@@ -249,6 +249,19 @@ def respond(stage, state, project):
         code, evidence = test(project, state)
         state["artifacts"][f"TEST-{state['fixes']}.md"] = evidence
         if code:
+            return evidence, False
+    if stage == "REVIEW":
+        paths = command(project, "git", "diff", "--cached", "--name-only", "-z").split("\0")
+        patch = command(project, "git", "diff", "--cached", "--no-ext-diff", "--no-color")
+        try:
+            command(project, "git", "diff", "--cached", "--check")
+            whitespace_ok = True
+        except ValueError:
+            whitespace_ok = False
+        results = guardrails.checks(state, patch, [path for path in paths if path], whitespace_ok)
+        evidence = guardrails.report(results)
+        state["artifacts"]["GUARDRAILS.md"] = evidence
+        if not all(passed for passed, _ in results.values()):
             return evidence, False
     prompt = prompt_for(project, state, stage, evidence)
     if find_spec("factory.context"):

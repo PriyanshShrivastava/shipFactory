@@ -15,7 +15,7 @@ class Dispatch(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         self.folder = self.root / "run"
         self.folder.mkdir()
-        self.state = dict(id="abc", issue=22, branch="feat/22-example", source=None, github=None,
+        self.state = dict(id="abc", issue=22, branch="feat/22-run-abc", source=None, github=None,
                           model="example", provider="local", test=[sys.executable, "test.py"],
                           task="Add a greeting", timeout=5, step_cost=1, budget=50, spent=0, events=[],
                           status="running", next="INTAKE", gate=None, max_fixes=2, fixes=0, artifacts={})
@@ -42,6 +42,7 @@ class Dispatch(unittest.TestCase):
         self.assertIn("Exit 0", state["artifacts"]["QA_REPORT.md"])
         self.assertTrue((self.folder / "project/test.py").exists())
         self.assertIn("Closes #22", state["artifacts"]["PR_READY.md"])
+        self.assertIn("security: PASS", state["artifacts"]["GUARDRAILS.md"])
 
     def test_local_clone_and_publication(self):
         source = self.root / "source"
