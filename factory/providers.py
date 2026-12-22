@@ -97,6 +97,8 @@ def cli_call(name, prompt, timeout):
             raise ProviderError("Configure SHIPFACTORY_COMMAND as a JSON argument array.")
     else:
         command = COMMANDS[name]
+        if name == "claude":
+            command = [*command, "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}']
     with tempfile.TemporaryDirectory() as work:
         if name == "grok":
             path = Path(work) / "prompt.txt"
@@ -105,7 +107,7 @@ def cli_call(name, prompt, timeout):
             prompt = ""
         env = {k: v for k, v in os.environ.items() if k in {"HOME", "PATH", "LANG", "TMPDIR", "USER"}}
         key = {"codex": "OPENAI_API_KEY", "grok": "XAI_API_KEY", "claude": "ANTHROPIC_API_KEY"}.get(name)
-        if key and os.getenv(key):
+        if key and name not in {"codex", "claude"} and os.getenv(key):
             env[key] = os.environ[key]
         result = subprocess.run(command, input=prompt, cwd=work, env=env, capture_output=True,
                                 encoding="utf-8", timeout=timeout)
