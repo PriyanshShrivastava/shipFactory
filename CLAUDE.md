@@ -12,3 +12,7 @@ Launch `claude --plugin-dir "$PWD/plugins/shipfactory"` from this clone. To work
 ## Editing the plugin
 
 Keep each skill self-contained under its own directory. The installed plugin can live outside the source repository. Update the shared resource and both manifests when changing the packaged experience. Check the result with `claude plugin validate plugins/shipfactory` and `./scripts/check`. Report any provider checks you skipped.
+
+## Branch and PR wording
+
+Use a task-based branch such as `feat/123-export-csv`. Keep assistant names out of branch names, PR titles, descriptions, comments and commit messages. Describe the change and verification directly. Use the contributor's configured Git identity and omit automated attribution trailers.

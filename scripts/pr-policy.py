@@ -30,6 +30,15 @@ BRANCH = re.compile(
 )
 
 
+RESERVED_NAME = re.compile(r"codex|claude", re.IGNORECASE)
+
+
+def check_branch(branch, author=""):
+    dependency = author == "dependabot[bot]" and branch.startswith("dependabot/")
+    if RESERVED_NAME.search(branch) or not (BRANCH.fullmatch(branch) or dependency):
+        sys.exit("Use a task-based branch such as feat/123-export-csv or bugFix/save-draft. See CONTRIBUTING.md.")
+
+
 def github(path):
     result = subprocess.run(
         ["gh", "api", "--paginate", "--slurp", path],
@@ -45,11 +54,9 @@ def github(path):
 
 def check_policy(repo, pr, owner):
     author = pr["user"]["login"]
-    branch = pr["head"]["ref"]
-    bootstrap = repo == "PriyanshShrivastava/shipFactory" and pr["number"] == 2
-    dependency = author == "dependabot[bot]" and branch.startswith("dependabot/")
-    if not BRANCH.fullmatch(branch) and not dependency and not bootstrap:
-        sys.exit("Use a branch such as feat/123-export-csv or bugFix/save-draft. See CONTRIBUTING.md.")
+    check_branch(pr["head"]["ref"], author)
+    if RESERVED_NAME.search(pr["title"] + "\n" + (pr.get("body") or "")):
+        sys.exit("Keep the PR title and description focused on the change. Remove assistant names.")
 
     # The repository owner is the sole admin. Never infer privileges from the event sender.
     if author.casefold() == owner.casefold():
@@ -73,6 +80,8 @@ def check_policy(repo, pr, owner):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--branch":
+        return check_branch(sys.argv[2])
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     repo = event["repository"]["full_name"]
     pr = github(f"repos/{repo}/pulls/{event['pull_request']['number']}")

@@ -80,7 +80,7 @@ class PullRequestPolicyTests(unittest.TestCase):
 
     def setUp(self):
         self.pr = {
-            "number": 18, "body": "## Linked issue\nRefs #17",
+            "number": 18, "title": "Export data", "body": "## Linked issue\nRefs #17",
             "user": {"login": "contributor"}, "head": {"ref": "feat/export", "sha": "new"},
         }
         self.review = {"user": {"login": "owner"}, "state": "APPROVED", "commit_id": "new"}
@@ -97,6 +97,17 @@ class PullRequestPolicyTests(unittest.TestCase):
         self.pr["head"]["ref"] = "main"
         with self.assertRaisesRegex(SystemExit, "branch"):
             self.check()
+
+    def test_branch_and_pr_text_apply_to_every_owner_pr(self):
+        self.pr.update(number=2, user={"login": "PriyanshShrivastava"})
+        for branch in ("codex/shipfactory-starter", "claude/starter", "feat/123-codex-docs", "fix/claude"):
+            self.pr["head"]["ref"] = branch
+            with self.assertRaisesRegex(SystemExit, "branch"):
+                policy.check_policy("PriyanshShrivastava/shipFactory", self.pr, "PriyanshShrivastava")
+        self.pr["head"]["ref"] = "feat/1-shipfactory-starter"
+        for field, value in (("title", "Codex"), ("body", "Made by CLAUDE")):
+            with patch.dict(self.pr, {field: value}), self.assertRaisesRegex(SystemExit, "assistant names"):
+                policy.check_policy("PriyanshShrivastava/shipFactory", self.pr, "PriyanshShrivastava")
 
     def test_contributor_needs_prior_open_issue(self):
         for issue in ({"pull_request": {}}, {"state": "closed"}):

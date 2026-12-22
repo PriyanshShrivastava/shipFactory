@@ -24,3 +24,7 @@ Use `type/short-kebab-case-description`. An issue number at the start of the des
 | Release or rollback | `release`, `revert` | `release/0-2-0` |
 
 Use `fix:` for bug fix commits and `refactor:` for refactoring commits. Dependabot keeps its generated branch names. See the [PR guide](.github/PULL_REQUEST_TEMPLATE_GUIDE.md) for issue formatting and check failures.
+
+## Branch and PR wording
+
+Use a task-based branch such as `feat/123-export-csv`. Keep assistant names out of branch names, PR titles, descriptions, comments and commit messages. Describe the change and verification directly. Use the contributor's configured Git identity and omit automated attribution trailers.

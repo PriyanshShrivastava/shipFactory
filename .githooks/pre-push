@@ -6,4 +6,7 @@ while read -r local_ref local_oid remote_ref remote_oid; do
     printf '%s\n' 'Push a topic branch and open a pull request into main.' >&2
     exit 1
   fi
+  if [[ "$remote_ref" == refs/heads/* && "$local_ref" != "(delete)" ]]; then
+    python3 scripts/pr-policy.py --branch "${remote_ref#refs/heads/}"
+  fi
 done
