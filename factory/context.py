@@ -1,4 +1,5 @@
 """Select stage-specific, redacted file windows without storing prompts in reports."""
+from importlib.util import find_spec
 import json
 import math
 import re
@@ -46,11 +47,20 @@ def pack(state, stage, files):
         return advice
     query = state["task"] + " " + state["artifacts"].get(f"BUG-{state['fixes']}.md", "")[:500]
     windows = []
-    for _, name, first, last, text in ranked(query, stage, files):
+    matches = ranked(query, stage, files)
+    if matches and find_spec("factory.decisions"):
+        from .decisions import decide
+        # Keep filenames and snippets local. Only opaque candidate IDs enter the decision log.
+        choices = {str(i): f"{row[1]} {row[4]}" for i, row in enumerate(matches[:8])}
+        best = int(decide(state, "context", query, choices))
+        matches.insert(0, matches.pop(best))
+    for _, name, first, last, text in matches:
         entry = {"path": name, "lines": [first, last], "excerpt": text}
         candidate = json.dumps({"routing": advice, "files": windows + [entry]}, ensure_ascii=False)
         if len(candidate) <= LIMITS[stage]:
             windows.append(entry)
+        if len(windows) == 16:
+            break
     return json.dumps({"routing": advice, "files": windows}, ensure_ascii=False)
 
 
