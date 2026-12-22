@@ -25,7 +25,8 @@ class Dispatch(unittest.TestCase):
         def reply(provider, prompt, **kwargs):
             if "Stage DEVELOPMENT," in prompt:
                 attempts.append(prompt)
-                return json.dumps({"files": {"test.py": f"assert {len(attempts)} == 2\n"}})
+                edit = "assert 1 == 2\n" if len(attempts) == 1 else {"old": "1 == 2", "new": "2 == 2"}
+                return json.dumps({"files": {"test.py": edit}})
             if "Stage REVIEW," in prompt or "Stage QA_REPORT," in prompt:
                 return '{"passed": true, "report": "checked"}'
             return "A stage result"
@@ -72,6 +73,18 @@ class Dispatch(unittest.TestCase):
             self.assertTrue(live.publish(project, self.state).endswith("/23"))
         self.assertEqual(real(remote, "git", "branch", "--format=%(refname:short)"), self.state["branch"])
         self.assertFalse((source / "hello.txt").exists())
+
+    def test_partial_file_edit(self):
+        project = self.folder / "project"
+        live.setup(project, self.state)
+        path = project / "hello.txt"
+        path.write_text("start\nkeep\noriginal\nkeep\n")
+        for bad in ("replace all", {"old": "keep", "new": "lost"}):
+            with self.assertRaises(ValueError):
+                live.edits(project, self.state, json.dumps({"files": {"hello.txt": bad}}))
+        change = {"old": "original", "new": "updated"}
+        live.edits(project, self.state, json.dumps({"files": {"hello.txt": change}}))
+        self.assertEqual(path.read_text(), "start\nkeep\nupdated\nkeep\n")
 
     def test_forbidden_edits(self):
         for path in ("../escape", ".git/config", ".env", "/etc/example", "secrets.txt"):
