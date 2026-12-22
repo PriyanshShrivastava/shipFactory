@@ -44,8 +44,12 @@ def main():
     review.add_argument("repo", type=Path, nargs="?", default=Path.cwd())
     review.add_argument("--agent", choices=["codex", "claude"], default="codex")
     from factory import engine
+    from factory import tracker
     engine.register(commands)
+    tracker.register(commands)
     args = parser.parse_args()
+    if args.command == "tracker":
+        return tracker.dispatch(args)
     if args.command in engine.COMMANDS:
         return engine.dispatch(args, parser)
 
