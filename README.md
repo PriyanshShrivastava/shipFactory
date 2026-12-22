@@ -125,6 +125,10 @@ Follow each printed approval command. Read the PRD and architecture first. At **
 
 A failed test or negative QA/reviewer verdict returns evidence to the developer and requires another test approval. At **publish**, check the target and diff. Approval pushes only the issue branch and opens a linked draft PR. Local-only runs stop at a PR draft artifact. **Merge** and **deploy** are human confirmations that advance the checklist. Perform those actions separately. Use the status, pause, resume and cancel commands above for recovery.
 
+## Local previews
+
+Use the [local static preview guide](docs/local-preview.md) to review a build with synthetic data and no cloud credentials.
+
 ## Planning and assistant setup
 
 ```sh

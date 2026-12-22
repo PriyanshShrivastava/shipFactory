@@ -32,9 +32,12 @@ def review_repository(target, agent):
 
 
 def main():
+    from factory import preview
+
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     providers.register(commands)
+    preview.register(commands)
     commands.add_parser("demo", help="Show a filled-in example plan")
     share = commands.add_parser("share", help="Print a sanitized Markdown run card")
     share.add_argument("id")
@@ -70,6 +73,8 @@ def main():
             return providers.dispatch(args)
         if args.command == "review":
             review_repository(args.repo, args.agent)
+        if args.command == "preview":
+            return preview.dispatch(args, parser)
         if args.command == "demo":
             print(DEMO.read_text(encoding="utf-8"), end="")
             return
