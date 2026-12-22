@@ -3,3 +3,4 @@ set -euo pipefail
 
 git diff --cached --check
 scripts/check-paths
+python3 scripts/check-secrets.py

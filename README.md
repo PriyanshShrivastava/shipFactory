@@ -68,3 +68,30 @@ Open an issue before a contributor PR. Start from the latest `develop` and targe
 See [the Codex guide](AGENTS.md), [Claude Code guide](CLAUDE.md) and [GitHub review instructions](.github/copilot-instructions.md) for assistant workflows. See [contributing](CONTRIBUTING.md) for the first-PR workflow, [repository protections](docs/repository-protection.md) for maintainer setup, and the [security policy](SECURITY.md) for private disclosure.
 
 ShipFactory uses the [MIT license](LICENSE).
+
+## Provider setup and diagnostics
+
+Python 3.10+ includes the HTTP client. Run these from the clone. The first two commands work with the network disconnected.
+
+```sh
+./shipfactory doctor
+echo 'Describe a CSV export test' | ./shipfactory ask
+echo 'Describe a CSV export test' | ./shipfactory ask --provider local --model my-model --attempt-cents 1 --budget-cents 2
+```
+
+The default mock echoes sanitized input. Doctor lists installed commands and whether variables are present. It makes no authentication requests. For a hosted API, inject the selected environment variable through your shell or secret manager. Use the model ID supplied by your provider.
+
+| Provider flag | Environment or prerequisite |
+| --- | --- |
+| `openai` | `OPENAI_API_KEY` |
+| `anthropic` | `ANTHROPIC_API_KEY` |
+| `xai` | `XAI_API_KEY` |
+| `gemini` | `GEMINI_API_KEY` |
+| `openrouter` | `OPENROUTER_API_KEY` |
+| `local` | OpenAI-compatible server at `http://127.0.0.1:11434/v1`. Override with `SHIPFACTORY_BASE_URL`. Optional `SHIPFACTORY_LOCAL_KEY`. |
+| `codex`, `claude`, `grok` | Install the matching CLI and sign in. Grok needs prompt-file support. Omit the model flag for CLI defaults. |
+| `custom` | Set `SHIPFACTORY_COMMAND` to a trusted JSON argument array such as `["/usr/bin/cat"]`. Input arrives on stdin. |
+
+For every live request set a conservative integer `--attempt-cents` allowance and a total `--budget-cents` per invocation. Retries count toward that limit. Defaults are `--timeout 60` seconds and `--retries 0` with at most five retries. Allowances are estimates. Set spending limits with the provider for billing enforcement. Retrying after a timeout can incur another charge.
+
+Only submit text you may share with the selected provider. Known environment credentials and common token patterns are masked. Remove private data yourself before sending. CLI adapters run under your account in a temporary directory and can access local configuration. Review custom commands before enabling them. Use HTTPS for remote endpoints. Never place keys in arguments, tracked files or prompts.
