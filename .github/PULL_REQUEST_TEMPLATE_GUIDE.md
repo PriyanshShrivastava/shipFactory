@@ -1,6 +1,6 @@
 # Preparing a pull request
 
-Open an issue first and leave it open during review. Branch from upstream main and use a name from [the contributor guide](../CONTRIBUTING.md). Keep the opening heading in the PR template and replace the placeholder with a single line.
+Open an issue first and leave it open during review. Branch from upstream `develop` and target `develop` and use a name from [the contributor guide](../CONTRIBUTING.md). Keep the opening heading in the PR template and replace the placeholder with a single line.
 
 ```md
 ## Linked issue

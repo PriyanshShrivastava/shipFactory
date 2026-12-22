@@ -1,3 +1,4 @@
+<!-- Target develop for contributions. Only the admin opens a release from develop to main. -->
 ## Linked issue
 
 Closes #

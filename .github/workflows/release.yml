@@ -1,0 +1,23 @@
+name: Release policy
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+jobs:
+  source:
+    name: Release source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require an owner release from this repository
+        env:
+          VALID: ${{ github.event.pull_request.user.login == github.repository_owner && github.event.pull_request.head.repo.id == github.event.repository.id && github.head_ref == 'develop' }}
+        run: |
+          if [ "$VALID" != true ]; then
+            echo "Only the owner can open a release from develop. Target develop for contributions."
+            exit 1
+          fi

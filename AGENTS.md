@@ -6,7 +6,7 @@ ShipFactory packages two assistant skills and a Python CLI. Start with the user 
 
 - For planning, read [the planning skill](plugins/shipfactory/skills/plan/SKILL.md). Use the shared worksheet, identify the smallest release slice and record unresolved product decisions.
 - For review, follow [the review procedure](plugins/shipfactory/skills/review/SKILL.md) directly. Review from this session to avoid recursive CLI launches. Default to a read-only report.
-- For implementation, use a topic branch from [the branch table](CONTRIBUTING.md#branch-names). Check existing callers and preserve CLI output, exit codes and supported file inputs. Keep the offline path usable with the Python standard library.
+- For implementation, branch from current upstream `develop`, target `develop` and choose a topic name from [the branch table](CONTRIBUTING.md#branch-names). Check existing callers and preserve CLI output, exit codes and supported file inputs. Keep the offline path usable with the Python standard library.
 
 ## Where changes belong
 
