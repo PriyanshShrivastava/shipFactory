@@ -57,6 +57,24 @@ Each run has a private directory at `.factory/runs/<id>/` under the directory wh
 - **Fix limit** — `--max-fixes 2` permits two repairs. Use `--fail-once --max-fixes 0` to see a failed run. Budget and fix stops return exit code 1. Start a new run to change limits.
 - **Run busy** — Another process is checkpointing. Retry after it finishes. For an unknown ID, check your directory. For a changed fixture, inspect the branch and restore the expected revision before resuming.
 
+## Run a real task
+
+Use a trusted local project, or supply a GitHub repository for publication. The local command clones the committed base into the run folder. Your original working tree stays separate. Omit both repository options for a new local idea. Provide an issue number and the exact test command you trust.
+
+```sh
+./shipfactory run --task "Add CSV export and regression tests" --repo ../my-app --issue 42 --test "python3 -m unittest discover -s tests"
+./shipfactory run --idea "Build a small unit converter CLI and unittest suite" --issue 43 --test "python3 -m unittest discover"
+./shipfactory run --github owner/project --issue 42 --task "Handle empty exports" --test "npm test"
+```
+
+The default base is develop. Pass `--base main` for a project based on main. The GitHub path requires signed-in `gh`, Git HTTPS access, a configured commit identity and an existing open issue. Use `gh auth setup-git` if necessary. Run from a private directory outside the target when using an absolute path to the executable.
+
+Automatic selection checks for a ChatGPT login first, then a signed-in Claude Code session. Use `--provider claude` or `--provider codex` to pin a CLI. Select an API explicitly with `--provider openai --model MODEL_ID` or another configured API below. Selected source excerpts, task text and evidence go to that provider. Review your data sharing permissions first. Each live stage reserves `--step-cents` before starting, including failed attempts. Set a conservative estimate and `--budget-cents`. Actual charges depend on the account. Default timeout is 180 seconds.
+
+Follow each printed approval command. Read the PRD and architecture first. At **test**, inspect the staged diff in the isolated project and install any needed dependencies there. The test command executes project code under your OS account with a temporary home and minimal environment. Use a disposable VM for untrusted projects. The developer supplies full contents for new files and a unique old/new block for each existing file. Hidden paths, deletions and binary edits are outside this adapter's scope.
+
+A failed test or negative QA/reviewer verdict returns evidence to the developer and requires another test approval. At **publish**, check the target and diff. Approval pushes only the issue branch and opens a linked draft PR. Local-only runs stop at a PR draft artifact. **Merge** and **deploy** are human confirmations that advance the checklist. Perform those actions separately. Use the status, pause, resume and cancel commands above for recovery.
+
 ## Planning and assistant setup
 
 ```sh
