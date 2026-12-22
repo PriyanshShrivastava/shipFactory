@@ -1,0 +1,74 @@
+[
+  {
+    "task": "small",
+    "mode": "baseline",
+    "tokens_estimate": 8552,
+    "time_ms": 0.125,
+    "cost_cents": 0,
+    "retrieval_tests_passed": 1,
+    "retrieval_tests": 1,
+    "review_findings": null,
+    "human_corrections": null,
+    "decisions": []
+  },
+  {
+    "task": "small",
+    "mode": "ranked",
+    "tokens_estimate": 72,
+    "time_ms": 2.917,
+    "cost_cents": 0,
+    "retrieval_tests_passed": 1,
+    "retrieval_tests": 1,
+    "review_findings": null,
+    "human_corrections": null,
+    "decisions": []
+  },
+  {
+    "task": "medium",
+    "mode": "baseline",
+    "tokens_estimate": 9368,
+    "time_ms": 0.118,
+    "cost_cents": 0,
+    "retrieval_tests_passed": 3,
+    "retrieval_tests": 3,
+    "review_findings": null,
+    "human_corrections": null,
+    "decisions": []
+  },
+  {
+    "task": "medium",
+    "mode": "ranked",
+    "tokens_estimate": 203,
+    "time_ms": 3.202,
+    "cost_cents": 0,
+    "retrieval_tests_passed": 3,
+    "retrieval_tests": 3,
+    "review_findings": null,
+    "human_corrections": null,
+    "decisions": []
+  },
+  {
+    "task": "risky",
+    "mode": "baseline",
+    "tokens_estimate": 8963,
+    "time_ms": 0.107,
+    "cost_cents": 0,
+    "retrieval_tests_passed": 2,
+    "retrieval_tests": 2,
+    "review_findings": null,
+    "human_corrections": null,
+    "decisions": []
+  },
+  {
+    "task": "risky",
+    "mode": "ranked",
+    "tokens_estimate": 140,
+    "time_ms": 3.015,
+    "cost_cents": 0,
+    "retrieval_tests_passed": 2,
+    "retrieval_tests": 2,
+    "review_findings": null,
+    "human_corrections": null,
+    "decisions": []
+  }
+]
