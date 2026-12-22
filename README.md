@@ -1,8 +1,30 @@
 # ShipFactory
 
-**Idea in. Tested PR out.**
+[![Built with ShipFactory](https://img.shields.io/badge/Built_with-ShipFactory-23544e)](https://github.com/PriyanshShrivastava/shipFactory)
 
-ShipFactory is an open-source AI software factory for indie builders and small teams. You can run a complete supervised CSV export exercise offline, prepare a planning worksheet for your own idea, or review a local checkout with a signed-in assistant.
+ShipFactory helps small teams plan software, test a change and review evidence before shipping. Try a CSV export exercise on macOS, Linux or WSL with Python 3.10+ and Git 2.28+. The clone needs internet access. The exercise runs offline.
+
+```sh
+git clone --branch develop https://github.com/PriyanshShrivastava/shipFactory.git && cd shipFactory && ./shipfactory run --interactive --fail-once
+```
+
+Review each checkpoint and enter `y` four times. The first test catches a missing CSV header. A repair produces a passing diff.
+
+```text
+complete | next none | fixes 1 | simulated 15/100 cents | actual 0 cents
+```
+
+| Command | Use it for | Requires |
+| --- | --- | --- |
+| `run --interactive` | Exercise real Git and QA with a fixed task | Local tools |
+| `plan` | Prepare a custom worksheet | Python |
+| `review` | Inspect a checkout | Signed-in coding assistant |
+| `ask` | Send text to a provider | Mock, local server, subscription CLI or API credentials |
+| `share ID` | Copy a Markdown run card | Local run state |
+
+API adapters include OpenAI, Anthropic, Gemini, xAI, OpenRouter and compatible local servers. The offline demo uses a fixed fixture. External publication and deployment remain human decisions.
+
+Run `./shipfactory share RUN_ID` with the printed ID. Live task text and project identifiers stay private. Add `--public-pr` to include a recorded PR after checking repository visibility with GitHub CLI. See the [synthetic expense example and launch checklist](docs/launch.md).
 
 ## Requirements and setup
 
