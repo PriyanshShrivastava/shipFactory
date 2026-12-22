@@ -10,7 +10,7 @@ import sys
 import tempfile
 import uuid
 
-from . import offline
+from . import offline, live, providers
 
 STAGES = {
     "INTAKE": "Coordinator", "BRD": "Business Analyst", "PRD": "Product Manager",
@@ -40,13 +40,16 @@ def atomic(path, data):
 def event(state, kind, actor, stage, cost=0):
     state["events"].append({
         "timestamp": datetime.now(timezone.utc).isoformat(), "actor": actor,
-        "stage": stage, "event": kind, "provider": "mock", "model": "csv-fixture-v1",
-        "cost_cents": 0, "simulated_cents": cost,
+        "stage": stage, "event": kind, "provider": state.get("provider", "mock"), "model": state.get("model", "csv-fixture-v1"),
+        "cost_cents": None if "provider" in state else 0, "allowance_cents": cost,
     })
 
 
 def summary(state):
     next_stage = state["gate"] or state["next"] or "none"
+    if "provider" in state:
+        return (f"Run {state['id']} | {state['status']} | next {next_stage} | {state['provider']} | "
+                f"reserved {state['spent']}/{state['budget']} cents | {state.get('pr_url', '')}")
     return (f"Run {state['id']} | {state['status']} | next {next_stage} | fixes {state['fixes']} | "
             f"simulated {state['spent']}/{state['budget']} cents | actual 0 cents")
 
@@ -59,6 +62,9 @@ def export(folder, state):
     atomic(folder / "events.jsonl", "".join(json.dumps(e) + "\n" for e in state["events"]))
     atomic(folder / "STATUS.md", summary(state) + "\n")
     warnings = [e["event"] for e in state["events"] if e["event"].startswith("budget ")]
+    if "provider" in state:
+        atomic(folder / "COST_REPORT.md", summary(state) + "\nActual billing unknown.\n" + "\n".join(warnings))
+        return
     atomic(folder / "COST_REPORT.md", f"Offline mock. Actual cost 0 cents. Simulated charges "
            f"{state['spent']}/{state['budget']} cents.\n" + "\n".join(warnings) + "\n")
 
@@ -90,7 +96,16 @@ def advance(folder, state):
         state["status"] = "budget_stop"
         event(state, "budget_stop", "Coordinator", stage)
         return
-    body, passed = offline.respond(stage, state, folder / "project")
+    real = "provider" in state
+    if real:
+        # Reserve before dispatch. A timeout or crash can still incur a charge.
+        state["spent"] += cost
+        event(state, "reserved", STAGES[stage], stage, cost)
+        save(folder, state)
+    backend = live if real else offline
+    body, passed = backend.respond(stage, state, folder / "project")
+    if real:
+        body = providers.redact(body)
     # Persist only sanitized text. Configuration and process environments stay out of state.
     body = re.sub(r"(?i)\b(?:bearer\s+|(?:api[_-]?key|password|secret|token)\s*[:=]\s*)\S+",
                   "[redacted]", body)
@@ -102,13 +117,14 @@ def advance(folder, state):
     if filename in artifacts:
         artifacts[f"attempt-{state['fixes']}-{filename}"] = artifacts[filename]
     artifacts[filename] = body
-    event(state, "passed" if passed else "failed", STAGES[stage], stage, cost)
-    previous = state["spent"]
-    state["spent"] += cost
+    event(state, "passed" if passed else "failed", STAGES[stage], stage, 0 if real else cost)
+    if not real:
+        state["spent"] += cost
+    previous = state["spent"] - cost
     for level in (50, 80, 100):
         if previous * 100 < level * state["budget"] <= state["spent"] * 100:
             event(state, f"budget {level}%", "Coordinator", stage)
-            print(f"Simulated budget reached {level}%")
+            print(f"Budget reached {level}%")
     if not passed:
         artifacts[f"BUG-{state['fixes'] + 1}.md"] = f"Developer follow-up for {stage}\n\n{body}\n"
         if state["fixes"] >= state["max_fixes"]:
@@ -121,8 +137,13 @@ def advance(folder, state):
     stages = list(STAGES)
     index = stages.index(stage) + 1
     state["next"] = stages[index] if index < len(stages) else None
-    if stage in GATES:
-        state["gate"] = GATES[stage]
+    gates = GATES.copy()
+    if real:
+        gates["DEVELOPMENT"] = "test"
+        if state["github"]:
+            gates["PR_READY"] = "publish"
+    if stage in gates:
+        state["gate"] = gates[stage]
         state["status"] = "waiting"
         event(state, "awaiting approval", "Coordinator", stage)
     elif not state["next"]:
@@ -146,9 +167,18 @@ def execute(folder, command, gate=None, step=False):
         elif command == "approve":
             if state["status"] != "waiting" or gate != state["gate"]:
                 raise ValueError("Approval does not match the current waiting gate. Check status.")
-            offline.verify(folder / "project", state["issue"])
-            if gate in ("merge", "deploy"):
-                offline.verify_result(folder / "project")
+            if "provider" in state:
+                live.verify(folder / "project", state)
+                if gate == "publish":
+                    state["pr_url"] = live.publish(folder / "project", state)
+                    event(state, "approved", "Human", gate)
+                    state["gate"] = "merge"
+                    save(folder, state)
+                    return state
+            else:
+                offline.verify(folder / "project", state["issue"])
+                if gate in ("merge", "deploy"):
+                    offline.verify_result(folder / "project")
             event(state, "approved", "Human", gate)
             state["gate"] = None
             state["status"] = "running"
@@ -174,8 +204,9 @@ def execute(folder, command, gate=None, step=False):
 
 
 def register(commands):
-    start = commands.add_parser("run", help="Start an offline run")
-    start.add_argument("--issue", type=int, default=1, help="Local fixture issue number")
+    start = commands.add_parser("run", help="Run offline or dispatch a real --task")
+    live.register(start)
+    start.add_argument("--issue", type=int, help="Issue number, required for live runs")
     start.add_argument("--budget-cents", type=int, default=100)
     start.add_argument("--step-cents", type=int, default=1)
     start.add_argument("--max-fixes", type=int, default=2)
@@ -186,7 +217,7 @@ def register(commands):
         command = commands.add_parser(name)
         command.add_argument("id", help="Run ID printed by run")
         if name == "approve":
-            command.add_argument("gate", choices=GATES.values())
+            command.add_argument("gate", choices=[*GATES.values(), "test", "publish"])
         if name in ("approve", "resume"):
             command.add_argument("--step", action="store_true")
 
@@ -197,7 +228,11 @@ def dispatch(args, parser):
         parser.error("Use a local runs directory.")
     try:
         if args.command == "run":
-            if args.issue < 1 or min(args.budget_cents, args.step_cents, args.max_fixes) < 0:
+            if not args.task and (args.repo or args.github or args.test or args.provider != "auto" or args.model):
+                parser.error("Provide --task for live runs.")
+            if args.task is None and args.issue is None:
+                args.issue = 1
+            if args.issue is None or args.issue < 1 or min(args.budget_cents, args.step_cents, args.max_fixes) < 0:
                 parser.error("Use a positive issue and nonnegative limits.")
             run_id = uuid.uuid4().hex[:12]
             folder = root / run_id
@@ -205,7 +240,9 @@ def dispatch(args, parser):
             state = dict(id=run_id, issue=args.issue, status="running", next="INTAKE", gate=None,
                          spent=0, budget=args.budget_cents, step_cost=args.step_cents,
                          max_fixes=args.max_fixes, fixes=0, fail_once=args.fail_once, events=[], artifacts={})
-            print(f"Offline run {run_id} in {folder}", flush=True)
+            if args.task is not None:
+                live.configure(args, state)
+            print(f"Run {run_id} in {folder}", flush=True)
             save(folder, state)
         else:
             folder = root / args.id
@@ -220,16 +257,21 @@ def dispatch(args, parser):
             print(f"Next: ./shipfactory approve {state['id']} {gate}")
             if not getattr(args, "interactive", False):
                 break
+            if gate in ("test", "publish"):
+                print("Inspect implementation.patch before authorizing test execution or publication.")
+                break
             stage = next(name for name, value in GATES.items() if value == gate)
             if gate == "merge":
                 print(state["artifacts"]["QA_REPORT.md"])
                 print(state["artifacts"]["REVIEW.md"])
             print(state["artifacts"][stage + ".md"])
-            if input(f"Approve simulated {gate}? [y/N] ").strip().lower() not in {"y", "yes"}:
+            if input(f"Approve {gate} checkpoint? [y/N] ").strip().lower() not in {"y", "yes"}:
                 break
             state = execute(folder, "approve", gate)
         if state["status"] in {"budget_stop", "fix_limit"}:
             sys.exit(1)
+    except providers.ProviderError as error:
+        parser.error(str(error))
     except (ValueError, OSError, subprocess.TimeoutExpired, KeyError, TypeError) as error:
         parser.error(str(error))
     except (KeyboardInterrupt, EOFError):
