@@ -1,0 +1,28 @@
+name: Enforce release PR routing
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, edited]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  close:
+    if: github.event.pull_request.user.login != github.repository_owner || github.event.pull_request.head.repo.id != github.event.repository.id || github.event.pull_request.head.ref != 'develop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      # Only read live PR metadata. Never check out or run contributor code here.
+      - name: Close misdirected PRs and keep contributor branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          endpoint="repos/$GITHUB_REPOSITORY/pulls/$PR"
+          target=$(gh api "$endpoint" --jq '.base.ref')
+          if [ "$target" = main ]; then
+            echo "Release branch reserved for the owner. Open a PR against develop."
+            gh api --method PATCH "$endpoint" -f state=closed --silent
+          fi
