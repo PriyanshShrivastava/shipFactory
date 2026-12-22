@@ -2,7 +2,7 @@
 
 Closes #
 
-<!-- Replace the placeholder with a real issue number. Use Refs #123 for incremental work. -->
+<!-- Replace the placeholder with an open issue created before this PR. Use Refs #123 for incremental work. The repository owner may remove this section. -->
 
 ## Summary
 

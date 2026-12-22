@@ -78,23 +78,58 @@ class PullRequestPolicyTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertIsNone(policy.linked_issue(body))
 
-    def test_checks_github_and_rejects_pull_request_numbers(self):
-        with TemporaryDirectory() as temporary:
-            path = Path(temporary) / "event.json"
-            path.write_text(json.dumps({
-                "pull_request": {"body": "## Linked issue\nCloses #17"},
-                "repository": {"full_name": "owner/repo"},
-            }), encoding="utf-8")
-            with patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(path)}):
-                with patch.object(policy.subprocess, "run") as request, patch("builtins.print"):
-                    request.return_value = subprocess.CompletedProcess([], 0, '{"number": 17}')
-                    policy.main()
-                    self.assertEqual(request.call_args.args[0], ["gh", "api", "repos/owner/repo/issues/17"])
+    def setUp(self):
+        self.pr = {
+            "number": 18, "body": "## Linked issue\nRefs #17",
+            "user": {"login": "contributor"}, "head": {"ref": "feat/export", "sha": "new"},
+        }
+        self.review = {"user": {"login": "owner"}, "state": "APPROVED", "commit_id": "new"}
 
-                    request.return_value = subprocess.CompletedProcess([], 0, '{"pull_request": {}}')
-                    with self.assertRaisesRegex(SystemExit, "is a pull request"):
-                        policy.main()
+    def check(self, issue=None, reviews=None):
+        with patch.object(policy, "github", side_effect=[issue, reviews]):
+            policy.check_policy("owner/repo", self.pr, "owner")
 
-                    request.return_value = subprocess.CompletedProcess([], 1, "")
-                    with self.assertRaisesRegex(SystemExit, "Could not verify issue"):
-                        policy.main()
+    def test_owner_is_exempt_from_issue_and_review(self):
+        self.pr.update(user={"login": "Owner"}, body=None)
+        for branch in ("feat/export", "refact/save", "docs/22-help", "bugFix/save", "fix/save"):
+            self.pr["head"]["ref"] = branch
+            self.check()
+        self.pr["head"]["ref"] = "main"
+        with self.assertRaisesRegex(SystemExit, "branch"):
+            self.check()
+
+    def test_contributor_needs_prior_open_issue(self):
+        for issue in ({"pull_request": {}}, {"state": "closed"}):
+            with self.assertRaisesRegex(SystemExit, "open issue"):
+                self.check(issue)
+        self.pr["body"] = "## Linked issue\nRefs #19"
+        with self.assertRaisesRegex(SystemExit, "open issue"):
+            self.check({"state": "open"})
+
+    def test_latest_owner_approval_required(self):
+        self.check({"state": "open"}, [self.review])
+        for reviews in ([], [dict(self.review, commit_id="old")],
+                        [dict(self.review, user={"login": "someone"})],
+                        [self.review, dict(self.review, state="DISMISSED")]):
+            with self.assertRaisesRegex(SystemExit, "approve"):
+                self.check({"state": "open"}, reviews)
+
+
+class ReviewTests(unittest.TestCase):
+    def test_review_launches_with_target_and_propagates_failure(self):
+        with TemporaryDirectory() as directory:
+            target = Path(directory) / "example project"
+            target.mkdir()
+            for agent, restriction in (("codex", "read-only"), ("claude", "Read,Glob,Grep")):
+                stub = Path(directory) / agent
+                stub.write_text('#!/bin/sh\npwd\nfor arg do echo "$arg"; done\ncat\nexit 7\n')
+                stub.chmod(0o755)
+                result = subprocess.run(
+                    [sys.executable, ROOT / "shipfactory", "review", target, "--agent", agent],
+                    env={**os.environ, "PATH": directory + os.pathsep + os.environ["PATH"]},
+                    text=True, capture_output=True,
+                )
+                self.assertEqual(result.returncode, 7, result.stderr)
+                self.assertIn(str(target.resolve()), result.stdout)
+                self.assertIn(restriction, result.stdout)
+                self.assertIn("ShipFactory repository reviewer", result.stdout)

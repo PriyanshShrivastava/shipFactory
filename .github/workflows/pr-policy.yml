@@ -5,7 +5,11 @@ on:
     branches: [main]
     types: [opened, edited, synchronize, reopened, ready_for_review]
 
+  pull_request_review:
+    types: [submitted, dismissed, edited]
+
 permissions:
+  pull-requests: read
   contents: read
   issues: read
 
@@ -22,7 +26,7 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Verify the linked issue
+      - name: Check branch, issue and owner approval
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/pr-policy.py

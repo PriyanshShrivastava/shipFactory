@@ -1,6 +1,9 @@
 {
   "name": "shipfactory",
-  "version": "0.1.0",
-  "description": "Turn an idea or issue into a delivery plan with acceptance criteria and review gates.",
-  "skills": "./skills/"
+  "version": "0.2.0",
+  "description": "Plan a software change or review a repository for bugs, defensive controls, maintainability and documentation.",
+  "skills": "./skills/",
+  "author": {
+    "name": "ShipFactory maintainers"
+  }
 }
