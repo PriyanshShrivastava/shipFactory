@@ -71,8 +71,12 @@ def main():
     if len(matches) != 1:
         print("No unique current PR for this revision.")
         return
-    pr = matches[0]
-    number = pr["number"]
+    number = matches[0]["number"]
+    pr = api(f"pulls/{number}")
+    if (pr["state"] != "open" or pr["head"]["sha"] != sha
+            or pr["base"]["ref"] not in ("develop", "main")):
+        print("The PR changed since evidence capture.")
+        return
     marker = "<!-- shipfactory-evidence -->"
     comments = api(f"issues/{number}/comments?per_page=100")
     existing = next((c for c in comments if c["user"]["login"] == "github-actions[bot]"

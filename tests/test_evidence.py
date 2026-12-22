@@ -63,10 +63,15 @@ class Evidence(unittest.TestCase):
             path = Path(temp) / "event.json"
             path.write_text(json.dumps({"workflow_run": run}))
             with patch.dict(os.environ, GITHUB_EVENT_PATH=str(path)), patch.object(
-                report, "api", side_effect=[[pr], [comment], [], {"check_runs": []}, {}]
+                report, "api", side_effect=[
+                    [{key: value for key, value in pr.items() if key != "changed_files"}],
+                    pr, [comment], [], {"check_runs": []}, {},
+                ]
             ) as api, patch.object(report, "advice") as advice:
                 report.main()
                 advice.assert_not_called()
+                self.assertEqual(api.call_args_list[1].args, ("pulls/5",))
+                self.assertIn("1 files", api.call_args.args[1]["body"])
                 self.assertEqual(api.call_args.args[0], "issues/comments/11")
                 self.assertEqual(api.call_args.kwargs["method"], "PATCH")
                 self.assertIn("actions/runs/5#artifacts", api.call_args.args[1]["body"])
