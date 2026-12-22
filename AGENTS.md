@@ -17,3 +17,7 @@ Run `./scripts/check` and exercise the changed command from outside the clone. U
 ## Branch and PR wording
 
 Use a task-based branch such as `feat/123-export-csv`. Keep assistant names out of branch names, PR titles, descriptions, comments and commit messages. Describe the change and verification directly. Use the contributor's configured Git identity and omit automated attribution trailers.
+
+## Follow up on pull requests
+
+After opening or updating a PR, read Beru's comments, submitted reviews, and inline threads. Verify each request against the current revision. Push fixes to the owning PR and reply with the commit and test evidence. Resolve an inline thread after its concern is addressed. General PR comments receive a reply. Report remaining blockers and current required checks before recommending merge.

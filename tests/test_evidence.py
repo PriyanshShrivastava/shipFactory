@@ -45,3 +45,28 @@ class Evidence(unittest.TestCase):
         call = opener.return_value.open
         call.assert_called_once()
         self.assertLess(len(call.call_args.args[0].data), CONFIG["max_chars"] + 1000)
+
+    def test_refresh_reuses_comment_without_second_model_call(self):
+        import os
+        from tempfile import TemporaryDirectory
+
+        sha = "a" * 40
+        pr = {"number": 5, "state": "open", "changed_files": 1, "body": "Closes #4",
+              "head": {"sha": sha, "ref": "feat/run", "repo": {"id": 1}},
+              "base": {"ref": "develop", "repo": {"id": 1}}}
+        comment = {"id": 11, "body": "<!-- shipfactory-evidence -->\nOld",
+                   "user": {"login": "github-actions[bot]"}}
+        run = {"head_sha": sha, "head_branch": "feat/run", "event": "pull_request",
+               "path": ".github/workflows/evidence.yml", "conclusion": "success",
+               "html_url": "https://github.com/owner/repo/actions/runs/5"}
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "event.json"
+            path.write_text(json.dumps({"workflow_run": run}))
+            with patch.dict(os.environ, GITHUB_EVENT_PATH=str(path)), patch.object(
+                report, "api", side_effect=[[pr], [comment], [], {"check_runs": []}, {}]
+            ) as api, patch.object(report, "advice") as advice:
+                report.main()
+                advice.assert_not_called()
+                self.assertEqual(api.call_args.args[0], "issues/comments/11")
+                self.assertEqual(api.call_args.kwargs["method"], "PATCH")
+                self.assertIn("actions/runs/5#artifacts", api.call_args.args[1]["body"])

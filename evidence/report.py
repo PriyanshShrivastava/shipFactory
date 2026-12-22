@@ -12,10 +12,10 @@ from .common import CONFIG, clean
 from factory.providers import NoRedirect
 
 
-def api(path, payload=None):
+def api(path, payload=None, method="POST"):
     args = ["gh", "api", "repos/" + os.environ["GITHUB_REPOSITORY"] + "/" + path]
     if payload:
-        args.extend(["--method", "POST", "--input", "-"])
+        args.extend(["--method", method, "--input", "-"])
     result = subprocess.run(args, capture_output=True, text=True, timeout=45,
                             input=json.dumps(payload) if payload else None)
     if result.returncode:
@@ -75,8 +75,9 @@ def main():
     number = pr["number"]
     marker = "<!-- shipfactory-evidence -->"
     comments = api(f"issues/{number}/comments?per_page=100")
-    if any(c["user"]["login"] == "github-actions[bot]" and c["body"].startswith(marker) for c in comments):
-        print("Review already posted for this PR. See subsequent workflow runs for updated artifacts.")
+    existing = next((c for c in comments if c["user"]["login"] == "github-actions[bot]"
+                     and c["body"].startswith(marker)), None)
+    if existing and f"### Delivery evidence · {sha[:8]}\n" in existing["body"]:
         return
     files = api(f"pulls/{number}/files?per_page=100")
     issue = re.search(r"(?im)^(?:closes|refs|fixes|resolves) #(\d+)\s*$", pr["body"] or "")
@@ -89,6 +90,8 @@ def main():
         review = "Fork review skipped. A maintainer can review a local checkout."
     elif os.getenv("AI_ENABLED") == "false":
         review = "Advisory review disabled."
+    elif existing:
+        review = "A summary already exists for this PR. Review this revision manually."
     else:
         review = advice(files, os.getenv("GEMINI_API_KEY"))
     body = f"""{marker}
@@ -104,7 +107,10 @@ def main():
 
 {review}
 """
-    api(f"issues/{number}/comments", {"body": body})
+    if existing:
+        api(f"issues/comments/{existing['id']}", {"body": body}, method="PATCH")
+    else:
+        api(f"issues/{number}/comments", {"body": body})
 
 
 if __name__ == "__main__":

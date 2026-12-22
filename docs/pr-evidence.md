@@ -2,7 +2,7 @@
 
 The read-only PR job runs the demo and checks, then captures the README and configured static HTML pages with Chromium. It uploads output, base screenshots, proposed screenshots and pixel differences for seven days. A black diff means the viewport matched. This covers the first configured viewport of self-contained static pages. JavaScript and external resources are disabled. For interactive apps attach separate screenshots from synthetic data.
 
-The summary workflow uses the default branch after the evidence run completes. It reads metadata and patches through the GitHub API. It never executes PR code or downloads untrusted artifacts. Its first comment records the tested revision and links to the workflow run. Later commits produce fresh artifacts in Actions. Review the latest required checks before merging.
+The summary workflow uses the default branch after the evidence run completes. It reads metadata and patches through the GitHub API. It never executes PR code or downloads untrusted artifacts. Its first comment records the tested revision and links to the workflow run. Later commits refresh the summary and its artifact link. The refreshed summary asks for manual review of the new revision. Review the latest required checks before merging.
 
 ## Advisory review
 
