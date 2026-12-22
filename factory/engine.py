@@ -1,0 +1,236 @@
+"""Single-writer run state with atomic checkpoints and reproducible artifact views."""
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import uuid
+
+from . import offline
+
+STAGES = {
+    "INTAKE": "Coordinator", "BRD": "Business Analyst", "PRD": "Product Manager",
+    "DESIGN": "Designer", "ARCHITECTURE": "Architect", "SPRINT": "Scrum Master",
+    "TEST_PLAN": "QA", "DEVELOPMENT": "Developer", "QA_REPORT": "QA",
+    "REVIEW": "Reviewer", "PR_READY": "Coordinator", "RELEASE": "Release Manager",
+    "RETRO": "Scrum Master",
+}
+GATES = {"PRD": "prd", "ARCHITECTURE": "architecture", "PR_READY": "merge", "RELEASE": "deploy"}
+TERMINAL = {"complete", "cancelled", "budget_stop", "fix_limit"}
+COMMANDS = {"run", "pause", "resume", "status", "approve", "cancel"}
+
+
+def atomic(path, data):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", delete=False) as file:
+        tmp = Path(file.name)
+        try:
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+    tmp.replace(path)
+
+
+def event(state, kind, actor, stage, cost=0):
+    state["events"].append({
+        "timestamp": datetime.now(timezone.utc).isoformat(), "actor": actor,
+        "stage": stage, "event": kind, "provider": "mock", "model": "csv-fixture-v1",
+        "cost_cents": 0, "simulated_cents": cost,
+    })
+
+
+def summary(state):
+    next_stage = state["gate"] or state["next"] or "none"
+    return (f"Run {state['id']} | {state['status']} | next {next_stage} | fixes {state['fixes']} | "
+            f"simulated {state['spent']}/{state['budget']} cents | actual 0 cents")
+
+
+def export(folder, state):
+    for name, body in state["artifacts"].items():
+        if not re.fullmatch(r"[A-Za-z0-9_-]+\.(md|patch)", name):
+            raise ValueError("Invalid artifact path.")
+        atomic(folder / name, body)
+    atomic(folder / "events.jsonl", "".join(json.dumps(e) + "\n" for e in state["events"]))
+    atomic(folder / "STATUS.md", summary(state) + "\n")
+    warnings = [e["event"] for e in state["events"] if e["event"].startswith("budget ")]
+    atomic(folder / "COST_REPORT.md", f"Offline mock. Actual cost 0 cents. Simulated charges "
+           f"{state['spent']}/{state['budget']} cents.\n" + "\n".join(warnings) + "\n")
+
+
+def save(folder, state):
+    # This file is authoritative. Rebuild the other files after an interrupted export.
+    atomic(folder / "state.json", json.dumps(state, indent=2) + "\n")
+    export(folder, state)
+
+
+@contextmanager
+def locked(folder):
+    try:
+        import fcntl
+    except ImportError:
+        raise ValueError("Use macOS, Linux or WSL for offline runs.") from None
+    with (folder / ".lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("Run is busy. Retry after this step.") from None
+        yield
+
+
+def advance(folder, state):
+    stage = state["next"]
+    cost = state["step_cost"]
+    if state["spent"] + cost > state["budget"]:
+        state["status"] = "budget_stop"
+        event(state, "budget_stop", "Coordinator", stage)
+        return
+    body, passed = offline.respond(stage, state, folder / "project")
+    # Persist only sanitized text. Configuration and process environments stay out of state.
+    body = re.sub(r"(?i)\b(?:bearer\s+|(?:api[_-]?key|password|secret|token)\s*[:=]\s*)\S+",
+                  "[redacted]", body)
+    for key, value in os.environ.items():
+        if key.endswith(("_KEY", "_TOKEN", "_SECRET", "_PASSWORD")) and len(value) >= 8:
+            body = body.replace(value, "[redacted]")
+    filename = "implementation.patch" if stage == "DEVELOPMENT" else stage + ".md"
+    artifacts = state["artifacts"]
+    if filename in artifacts:
+        artifacts[f"attempt-{state['fixes']}-{filename}"] = artifacts[filename]
+    artifacts[filename] = body
+    event(state, "passed" if passed else "failed", STAGES[stage], stage, cost)
+    previous = state["spent"]
+    state["spent"] += cost
+    for level in (50, 80, 100):
+        if previous * 100 < level * state["budget"] <= state["spent"] * 100:
+            event(state, f"budget {level}%", "Coordinator", stage)
+            print(f"Simulated budget reached {level}%")
+    if not passed:
+        artifacts[f"BUG-{state['fixes'] + 1}.md"] = f"Developer follow-up for {stage}\n\n{body}\n"
+        if state["fixes"] >= state["max_fixes"]:
+            state["status"] = "fix_limit"
+            event(state, "fix_limit", "Coordinator", stage)
+            return
+        state["fixes"] += 1
+        state["next"] = "DEVELOPMENT"
+        return
+    stages = list(STAGES)
+    index = stages.index(stage) + 1
+    state["next"] = stages[index] if index < len(stages) else None
+    if stage in GATES:
+        state["gate"] = GATES[stage]
+        state["status"] = "waiting"
+        event(state, "awaiting approval", "Coordinator", stage)
+    elif not state["next"]:
+        state["status"] = "complete"
+
+
+def execute(folder, command, gate=None, step=False):
+    with locked(folder):
+        state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+        if command == "status":
+            export(folder, state)
+            return state
+        if state["status"] in TERMINAL:
+            raise ValueError(f"Run already ended with {state['status']}.")
+        if command == "cancel":
+            state["status"] = "cancelled"
+            event(state, "cancelled", "Human", state["next"])
+        elif command == "pause":
+            state["status"] = "paused"
+            event(state, "paused", "Human", state["next"])
+        elif command == "approve":
+            if state["status"] != "waiting" or gate != state["gate"]:
+                raise ValueError("Approval does not match the current waiting gate. Check status.")
+            offline.verify(folder / "project", state["issue"])
+            if gate in ("merge", "deploy"):
+                offline.verify_result(folder / "project")
+            event(state, "approved", "Human", gate)
+            state["gate"] = None
+            state["status"] = "running"
+        else:
+            if state["gate"]:
+                state["status"] = "waiting"
+            else:
+                state["status"] = "running"
+        save(folder, state)
+
+    # Release the lock between steps so another process can pause or cancel.
+    while state["status"] == "running":
+        with locked(folder):
+            state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+            if state["status"] != "running":
+                break
+            advance(folder, state)
+            if step and state["status"] == "running":
+                state["status"] = "paused"
+                event(state, "paused", "Coordinator", state["next"])
+            save(folder, state)
+    return state
+
+
+def register(commands):
+    start = commands.add_parser("run", help="Start an offline run")
+    start.add_argument("--issue", type=int, default=1, help="Local fixture issue number")
+    start.add_argument("--budget-cents", type=int, default=100)
+    start.add_argument("--step-cents", type=int, default=1)
+    start.add_argument("--max-fixes", type=int, default=2)
+    start.add_argument("--fail-once", action="store_true", help="Exercise a real failing header assertion")
+    start.add_argument("--interactive", action="store_true", help="Prompt at each gate")
+    start.add_argument("--step", action="store_true", help="Pause after a single stage")
+    for name in sorted(COMMANDS - {"run"}):
+        command = commands.add_parser(name)
+        command.add_argument("id", help="Run ID printed by run")
+        if name == "approve":
+            command.add_argument("gate", choices=GATES.values())
+        if name in ("approve", "resume"):
+            command.add_argument("--step", action="store_true")
+
+
+def dispatch(args, parser):
+    root = Path.cwd() / ".factory" / "runs"
+    if root.is_symlink() or root.parent.is_symlink():
+        parser.error("Use a local runs directory.")
+    try:
+        if args.command == "run":
+            if args.issue < 1 or min(args.budget_cents, args.step_cents, args.max_fixes) < 0:
+                parser.error("Use a positive issue and nonnegative limits.")
+            run_id = uuid.uuid4().hex[:12]
+            folder = root / run_id
+            folder.mkdir(mode=0o700, parents=True)
+            state = dict(id=run_id, issue=args.issue, status="running", next="INTAKE", gate=None,
+                         spent=0, budget=args.budget_cents, step_cost=args.step_cents,
+                         max_fixes=args.max_fixes, fixes=0, fail_once=args.fail_once, events=[], artifacts={})
+            print(f"Offline run {run_id} in {folder}", flush=True)
+            save(folder, state)
+        else:
+            folder = root / args.id
+            if not re.fullmatch("[a-f0-9]{12}", args.id) or folder.is_symlink() or not folder.is_dir():
+                parser.error("Unknown run. Use its ID from the original working directory.")
+        state = execute(folder, args.command, getattr(args, "gate", None), getattr(args, "step", False))
+        while True:
+            print(summary(state))
+            if state["status"] != "waiting":
+                break
+            gate = state["gate"]
+            print(f"Next: ./shipfactory approve {state['id']} {gate}")
+            if not getattr(args, "interactive", False):
+                break
+            stage = next(name for name, value in GATES.items() if value == gate)
+            if gate == "merge":
+                print(state["artifacts"]["QA_REPORT.md"])
+                print(state["artifacts"]["REVIEW.md"])
+            print(state["artifacts"][stage + ".md"])
+            if input(f"Approve simulated {gate}? [y/N] ").strip().lower() not in {"y", "yes"}:
+                break
+            state = execute(folder, "approve", gate)
+        if state["status"] in {"budget_stop", "fix_limit"}:
+            sys.exit(1)
+    except (ValueError, OSError, subprocess.TimeoutExpired, KeyError, TypeError) as error:
+        parser.error(str(error))
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("Stopped. Use status with the printed run ID to inspect the last checkpoint.")

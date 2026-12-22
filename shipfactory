@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plan a change or review a local repository."""
+"""Plan, review or run an offline delivery exercise."""
 
 import argparse
 import subprocess
@@ -40,7 +40,11 @@ def main():
     review = commands.add_parser("review", help="Review a local checkout using your signed-in coding assistant")
     review.add_argument("repo", type=Path, nargs="?", default=Path.cwd())
     review.add_argument("--agent", choices=["codex", "claude"], default="codex")
+    from factory import engine
+    engine.register(commands)
     args = parser.parse_args()
+    if args.command in engine.COMMANDS:
+        return engine.dispatch(args, parser)
 
     try:
         if args.command == "review":
