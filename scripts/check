@@ -6,6 +6,7 @@ for script in .githooks/* scripts/setup scripts/check scripts/check-paths; do
   bash -n "$script"
 done
 scripts/check-paths
+python3 scripts/check-secrets.py
 git diff --check
 git diff --cached --check
 python3 -m unittest discover -s tests -v
