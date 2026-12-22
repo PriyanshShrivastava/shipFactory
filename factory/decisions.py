@@ -1,5 +1,6 @@
 """Optional routing decisions. Gate advice never mutates approval state."""
 from collections import Counter
+import json
 import math
 import os
 from pathlib import Path
@@ -92,6 +93,12 @@ def decide(state, kind, query, options):
         "latency_ms": round((time.monotonic() - start) * 1000, 2),
         "cost_cents": None if remote and kind != "context" and len(options) > 1 else 0, "fallback": fallback,
     })
+    if "artifacts" in state:
+        rows = state["decisions"]
+        rows[-1]["stage"] = state.get("next")
+        state["artifacts"]["DECISIONS.md"] = (
+            "# Routing decisions\n\n```json\n" + json.dumps(rows, indent=2) + "\n```\n"
+        )
     return chosen
 
 

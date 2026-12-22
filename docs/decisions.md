@@ -6,4 +6,4 @@ To opt in, install `typesafe-sdk==0.7.6` in the Python environment used by ShipF
 
 Set `SHIPFACTORY_THRESHOLD_SKILL`, `SHIPFACTORY_THRESHOLD_MODEL`, `SHIPFACTORY_THRESHOLD_TRIAGE`, `SHIPFACTORY_THRESHOLD_GATE` or `SHIPFACTORY_THRESHOLD_CONTEXT` between 0 and 1. The default is 0.8. Set `SHIPFACTORY_LIGHT_MODEL` to an optional less expensive model supported by the selected API. The original model handles development, review and sensitive work.
 
-Inspect decisions in state.json for candidate IDs, confidence, selection, latency, cost and fallback. Null means remote billing is unknown. Routing cannot authorize publication, tests, merges or deployment.
+Inspect DECISIONS.md or the decisions array in state.json for candidate IDs, confidence, selection, latency, cost and fallback. Null means remote billing is unknown. Routing cannot authorize publication, tests, merges or deployment.

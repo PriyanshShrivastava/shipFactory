@@ -31,3 +31,29 @@ class Decisions(unittest.TestCase):
             d.route(state, "BRD", "ba", "example")
         self.assertEqual(state["gate"], "prd")
         self.assertEqual(len(state["decisions"]), 5)
+
+
+class LiveRouting(unittest.TestCase):
+    def test_dispatch_uses_selected_model_and_exports_trace(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from factory import engine, live
+
+        with TemporaryDirectory() as temp, patch.dict(os.environ, SHIPFACTORY_JEV="0",
+                                                       SHIPFACTORY_LIGHT_MODEL="economy"):
+            folder = Path(temp).resolve()
+            state = dict(id="example", issue=12, branch="feat/12-example", source=None, github=None,
+                         provider="local", model="primary", task="documentation", test=["true"],
+                         timeout=5, step_cost=1, spent=0, budget=50, events=[], artifacts={},
+                         next="INTAKE", fixes=0, status="running", gate=None)
+            engine.save(folder, state)
+            with patch.object(live.providers, "generate", return_value="scope") as generate:
+                engine.execute(folder, "run")
+                self.assertEqual(generate.call_args.kwargs["model"], "economy")
+                self.assertIn("Review focus:", generate.call_args.args[1])
+                state = engine.execute(folder, "approve", "prd")
+                self.assertEqual(generate.call_args.kwargs["model"], "primary")
+            self.assertEqual(state["gate"], "architecture")
+            trace = json.loads((folder / "DECISIONS.md").read_text().split("```json\n")[1].split("```")[0])
+            self.assertEqual(trace, state["decisions"])
+            self.assertTrue(any(d["kind"] == "model" and d["stage"] == "BRD" for d in trace))
