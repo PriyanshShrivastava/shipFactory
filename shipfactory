@@ -59,12 +59,12 @@ def main():
         return engine.dispatch(args, parser)
 
     try:
-        if args.command == "preview":
-            return preview.dispatch(args, parser)
         if args.command in {"doctor", "ask"}:
             return providers.dispatch(args)
         if args.command == "review":
             review_repository(args.repo, args.agent)
+        if args.command == "preview":
+            return preview.dispatch(args, parser)
         if args.command == "demo":
             print(DEMO.read_text(encoding="utf-8"), end="")
             return
