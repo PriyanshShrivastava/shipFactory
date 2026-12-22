@@ -2,6 +2,7 @@
 from collections import Counter
 import math
 import os
+from pathlib import Path
 import re
 import time
 from typing import Protocol
@@ -122,4 +123,10 @@ def route(state, stage, skill, context):
         chosen = decide(state, "context", task, {k: " ".join(words(v)[:12]) for k, v in keys.items()})
         context = "\n\n".join([keys[chosen], *(v for k, v in keys.items() if k != chosen)])
     state["advice"] = f"Review focus: {focus}. Risk: {risk}. Gate advice: {gate}."
+    if focus != skill:
+        guide = Path(__file__).resolve().parents[1] / "plugins/shipfactory/skills" / f"factory-{focus}/SKILL.md"
+        checklist = guide.read_text(encoding="utf-8").split("## Quality checklist", 1)[1].split("##", 1)[0]
+        state["advice"] += " Secondary checklist: " + checklist.strip()
+    if gate == "escalate":
+        state["advice"] += " Flag the uncertainty explicitly for the human before the next approval."
     return skill, state["advice"] + "\n" + context
