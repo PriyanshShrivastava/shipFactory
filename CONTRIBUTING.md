@@ -41,3 +41,7 @@ gh pr create --repo PriyanshShrivastava/shipFactory --base develop
 ```
 
 If develop advances during review, fetch and merge `upstream/develop` into your topic branch, then push again. CI checks ancestry and the owner approves the updated commit. If you accidentally targeted main, open a new PR against develop using the same branch.
+
+## PR evidence
+
+Review the seven-day Actions artifacts for CLI output, tests and rendered changes. Keep screenshots synthetic. The optional advisory review uses a maintainer-provided Actions secret, one bounded model request and a repository disable switch. See [setup, privacy, limits and local reproduction](docs/pr-evidence.md).

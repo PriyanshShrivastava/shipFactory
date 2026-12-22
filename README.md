@@ -180,6 +180,8 @@ For deterministic issue claims and status updates, see the [tracker guide and pe
 
 ## Contributing
 
+PRs include test output and visual evidence. Maintainers can enable advisory review with the `GEMINI_API_KEY` Actions secret and disable it with `SHIPFACTORY_AI_REVIEW=false`. See [review setup and cost limits](docs/pr-evidence.md).
+
 ```sh
 ./scripts/setup
 ./scripts/check
