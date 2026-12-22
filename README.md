@@ -19,6 +19,12 @@ The demo shows a completed example. The `plan` command prints a worksheet you ca
 - **Codex / ChatGPT desktop** — Open the clone as a project, then install **ShipFactory** from the repo marketplace in Plugins. Ask Codex to use the ShipFactory plan skill with your issue or idea. [OpenAI plugin documentation](https://developers.openai.com/plugins/build/plugins)
 - **Claude Code** — From the clone, run `claude --plugin-dir "$PWD/plugins/shipfactory"`, then invoke `/shipfactory:plan` with your issue or idea. Use the absolute plugin path to load it while working in a different repository. [Claude Code plugin documentation](https://code.claude.com/docs/en/plugins)
 
+## Delivery skills
+
+Both plugin hosts discover the same [skills directory](plugins/shipfactory/skills). Select a skill by its short description, then load only that skill's instructions. For example, ask for `factory-ba` with an issue or invoke `/shipfactory:factory-qa` with a revision and acceptance criteria.
+
+The ten skills cover requirements, product scope, architecture, design, sequencing, development, QA, review, release and launch. Edit the [role guides](agents), [launch guide](scripts/launch.md) or [output contracts](scripts/package-skills.py), then run `python3 scripts/package-skills.py`. Run with `--check` to detect stale or missing files. The repository tests run this check too.
+
 ## Review a repository
 
 Run one of these commands from the ShipFactory clone. Give it a local checkout you trust. Omit the path to review the current directory.

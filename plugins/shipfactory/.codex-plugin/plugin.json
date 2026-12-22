@@ -1,6 +1,6 @@
 {
   "name": "shipfactory",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Plan a software change or review a repository for bugs, defensive controls, maintainability and documentation.",
   "skills": "./skills/",
   "author": {
