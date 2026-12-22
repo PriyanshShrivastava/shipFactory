@@ -2,11 +2,62 @@
 
 **Idea in. Tested PR out.**
 
-ShipFactory is an open-source AI software factory for indie builders and small teams. The starter provides a planning workflow and a contribution pipeline for taking an idea or an issue through implementation, testing, and human review.
+ShipFactory is an open-source AI software factory for indie builders and small teams. You can run a complete supervised CSV export exercise offline, prepare a planning worksheet for your own idea, or review a local checkout with a signed-in assistant.
 
-## Get started
+## Requirements and setup
 
-From a clone, use Python 3.10 or newer. The CLI runs offline and needs no API key.
+| Task | Requirements |
+| --- | --- |
+| Offline delivery run | macOS, Linux or Windows with WSL, Python 3.10+, Git 2.28+ and a writable directory |
+| Contributor checks and hooks | Bash, Git and Python as above |
+| Assistant review | A trusted checkout and the selected assistant CLI installed and authenticated |
+
+The exercise uses the Python standard library, an isolated local Git repository and a deterministic mock provider. After cloning, you can disconnect the network. No account, keys, package installation, Docker or Git identity setup is required for this exercise.
+
+```sh
+git clone --branch develop https://github.com/PriyanshShrivastava/shipFactory.git
+cd shipFactory
+python3 --version
+git --version
+./shipfactory run --interactive --fail-once
+```
+
+If you already have the project, run the last command from the updated clone. If the executable bit is missing, use `python3 shipfactory run --interactive --fail-once`.
+
+### What to expect
+
+1. Copy the printed run ID. Review the product scope and architecture, answering `y` at each gate to proceed.
+2. The developer writes a CSV exporter on an isolated issue branch. With `--fail-once`, the first implementation omits the header. QA executes three Python assertions, records the failure, and requests a repair. The next attempt must pass before review.
+3. Inspect the patch, QA report and review before approving the simulated merge and deployment. The final summary should show `complete`, `fixes 1` and `actual 0 cents`. Omit `--fail-once` for the direct path.
+
+The exercise uses a built-in task and simulated decisions. The diff and test results come from the local fixture. PR preparation, merge and deployment produce local records only. The command never contacts GitHub, pushes code or deploys a service. The fixture issue number is local to this exercise.
+
+### Resume after a break
+
+Answering no or pressing Enter leaves a gate waiting. Reuse the same working directory. The following commands show a second run with separate approval steps. Replace the example ID with the value printed on your machine.
+
+```sh
+./shipfactory run --issue 42
+RUN_ID=123456789abc
+./shipfactory status "$RUN_ID"
+./shipfactory approve "$RUN_ID" prd
+./shipfactory approve "$RUN_ID" architecture
+./shipfactory approve "$RUN_ID" merge
+./shipfactory approve "$RUN_ID" deploy
+./shipfactory status "$RUN_ID"
+```
+
+Use `./shipfactory pause "$RUN_ID"` between stages and `./shipfactory resume "$RUN_ID"` after a pause or interruption. Add `--step` to run, approve or resume to stop after one stage. Resume preserves pending approvals. Use `./shipfactory cancel "$RUN_ID"` to end an unfinished run and keep its evidence.
+
+### Evidence and troubleshooting
+
+Each run has a private directory at `.factory/runs/<id>/` under the directory where you started. Inspect `implementation.patch`, `QA_REPORT.md`, `REVIEW.md`, `BUG-1.md` after a failure, and `events.jsonl` for decisions and costs. The Git fixture lives in `project/`. Treat `state.json` as the authoritative checkpoint. The status command regenerates reports from it, so keep personal notes elsewhere.
+
+- **Budget stop** — `--budget-cents 100 --step-cents 1` are the default simulated amounts. Reports mark 50%, 80% and 100%. The next step stops if it would exceed the cap.
+- **Fix limit** — `--max-fixes 2` permits two repairs. Use `--fail-once --max-fixes 0` to see a failed run. Budget and fix stops return exit code 1. Start a new run to change limits.
+- **Run busy** — Another process is checkpointing. Retry after it finishes. For an unknown ID, check your directory. For a changed fixture, inspect the branch and restore the expected revision before resuming.
+
+## Planning and assistant setup
 
 ```sh
 ./shipfactory demo
@@ -54,7 +105,7 @@ Use the role guides in order for a supervised change. Each role owns one artifac
 | Review | [Reviewer / Security](agents/reviewer-security.md) | `review.md` |
 | Ship | [Release Manager](agents/release-manager.md) | `release.md` |
 
-The planning skill can guide the flow in your existing coding assistant. Automated agent dispatch, provider routing, per-run budgets, and the optional Jev decision layer are roadmap items.
+The offline engine demonstrates these handoffs with a fixed task. For a custom issue, use the role guides with your coding assistant.
 
 ## Contributing
 
