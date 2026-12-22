@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+subject=$(git stripspace --strip-comments < "$1" | sed -n '1p')
+case "$subject" in
+  "Merge "*|"Revert "*|"fixup! "*|"squash! "*|"amend! "*) exit 0 ;;
+esac
+
+pattern='^(feat|fix|docs|test|chore|refactor|build|ci|perf|revert|style)(\([[:alnum:]_. /-]+\))?!?: [^[:space:]].*$'
+if ! [[ "$subject" =~ $pattern ]]; then
+  printf '%s\n' 'Use a Conventional Commit subject, for example: feat(cli): add demo mode' >&2
+  exit 1
+fi

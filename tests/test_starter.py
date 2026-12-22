@@ -1,0 +1,100 @@
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("pr_policy", ROOT / "scripts/pr-policy.py")
+policy = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(policy)
+
+
+class PlanningTests(unittest.TestCase):
+    def cli(self, *args):
+        return subprocess.run(
+            [sys.executable, ROOT / "shipfactory", *args],
+            cwd=ROOT.parent,
+            text=True,
+            capture_output=True,
+        )
+
+    def test_demo(self):
+        result = self.cli("demo")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Plan approval pending", result.stdout)
+        self.assertIn("Evidence to attach", result.stdout)
+
+    def test_plan_from_text(self):
+        result = self.cli("plan", "--brief", "CSV export\n# heading")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("    CSV export\n    # heading", result.stdout)
+        self.assertIn("## Implementation and verification", result.stdout)
+
+    def test_plan_from_utf8_file(self):
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "brief.md"
+            path.write_text("Export résumé", encoding="utf-8")
+            result = self.cli("plan", "--brief-file", str(path))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Export résumé", result.stdout)
+
+    def test_empty_brief(self):
+        result = self.cli("plan", "--brief", "   ")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("the brief must contain text", result.stderr)
+
+    def test_plugin_package(self):
+        catalog = json.loads((ROOT / ".agents/plugins/marketplace.json").read_text(encoding="utf-8"))
+        entry = catalog["plugins"][0]
+        package = ROOT / entry["source"]["path"]
+        for host in (".codex-plugin", ".claude-plugin"):
+            manifest = json.loads((package / host / "plugin.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["name"], entry["name"])
+            skills = package / manifest.get("skills", "skills")
+            self.assertTrue((skills / "plan/SKILL.md").is_file())
+            self.assertTrue((skills / "plan/delivery-plan.md").is_file())
+
+
+class PullRequestPolicyTests(unittest.TestCase):
+    def test_explicit_issue_link(self):
+        self.assertEqual(policy.linked_issue("## Linked issue\r\n\r\nFixes #45\r\n## Summary"), 45)
+        self.assertEqual(policy.linked_issue("<!-- intro -->\n## Linked issue\nRefs #17"), 17)
+
+    def test_rejects_placeholders_and_incidental_references(self):
+        for body in (
+            None,
+            "## Linked issue\nCloses #",
+            "## Linked issue\n#17",
+            "## Linked issue\n<!-- Closes #17 -->\n## Summary",
+            "## Summary\nCloses #17",
+            "## Linked issue\nCloses other/repo#17",
+            "## Linked issue\nCloses #17 and #18",
+        ):
+            with self.subTest(body=body):
+                self.assertIsNone(policy.linked_issue(body))
+
+    def test_checks_github_and_rejects_pull_request_numbers(self):
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "event.json"
+            path.write_text(json.dumps({
+                "pull_request": {"body": "## Linked issue\nCloses #17"},
+                "repository": {"full_name": "owner/repo"},
+            }), encoding="utf-8")
+            with patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(path)}):
+                with patch.object(policy.subprocess, "run") as request, patch("builtins.print"):
+                    request.return_value = subprocess.CompletedProcess([], 0, '{"number": 17}')
+                    policy.main()
+                    self.assertEqual(request.call_args.args[0], ["gh", "api", "repos/owner/repo/issues/17"])
+
+                    request.return_value = subprocess.CompletedProcess([], 0, '{"pull_request": {}}')
+                    with self.assertRaisesRegex(SystemExit, "is a pull request"):
+                        policy.main()
+
+                    request.return_value = subprocess.CompletedProcess([], 1, "")
+                    with self.assertRaisesRegex(SystemExit, "Could not verify issue"):
+                        policy.main()

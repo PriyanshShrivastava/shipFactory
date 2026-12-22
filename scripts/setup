@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+if git config --get core.hooksPath >/dev/null && [[ "$(git config --get core.hooksPath)" != .githooks ]]; then
+  printf '%s\n' 'A custom core.hooksPath is already configured. Keep it and run scripts/check manually, or integrate the hooks from .githooks into that directory.' >&2
+  exit 1
+fi
+
+legacy_hooks=$(git rev-parse --git-path hooks)
+for hook in "$legacy_hooks"/*; do
+  if [[ -f "$hook" && "$hook" != *.sample && "$(git config --get core.hooksPath || true)" != .githooks ]]; then
+    printf 'An existing hook would be masked: %s\n' "$hook" >&2
+    exit 1
+  fi
+done
+
+git config --local core.hooksPath .githooks
+printf '%s\n' 'ShipFactory hooks installed for this clone.'
