@@ -1,0 +1,31 @@
+name: PR evidence
+on:
+  pull_request:
+    branches: [develop, main]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Install visual test dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/visual"
+          "$RUNNER_TEMP/visual/bin/pip" install playwright==1.56.0 pillow==12.2.0 markdown==3.10
+          "$RUNNER_TEMP/visual/bin/python" -m playwright install chromium --only-shell
+      - name: Capture local examples
+        run: '"$RUNNER_TEMP/visual/bin/python" -m evidence.capture'
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: always()
+        with:
+          name: pr-evidence
+          path: |
+            pr-evidence/*.txt
+            pr-evidence/*.png
+          retention-days: 7
+          if-no-files-found: error

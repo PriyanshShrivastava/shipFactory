@@ -1,0 +1,13 @@
+{
+  "model": "gemini-3.5-flash",
+  "language": "English",
+  "focus": "Correctness, regression risk, data privacy, error handling and missing tests. Cite paths and minimal fixes.",
+  "max_findings": 4,
+  "max_chars": 16000,
+  "max_output_tokens": 800,
+  "min_changes": 5,
+  "skip_docs": true,
+  "ignore": ["*.lock", "*lock.json", "*.min.*", "dist/*", "build/*", "vendor/*", "**/generated/*", "*.png", "*.jpg", "*.svg", "*.map"],
+  "pages": ["README.md", "index.html"],
+  "viewport": {"width": 1200, "height": 900}
+}

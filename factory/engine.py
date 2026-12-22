@@ -21,7 +21,7 @@ STAGES = {
 }
 GATES = {"PRD": "prd", "ARCHITECTURE": "architecture", "PR_READY": "merge", "RELEASE": "deploy"}
 TERMINAL = {"complete", "cancelled", "budget_stop", "fix_limit"}
-COMMANDS = {"run", "pause", "resume", "status", "approve", "cancel"}
+COMMANDS = {"tracker", "run", "pause", "resume", "status", "approve", "cancel"}
 
 
 def atomic(path, data):
@@ -204,6 +204,9 @@ def execute(folder, command, gate=None, step=False):
 
 
 def register(commands):
+    from . import tracker
+
+    tracker.register(commands)
     start = commands.add_parser("run", help="Run offline or dispatch a real --task")
     live.register(start)
     start.add_argument("--issue", type=int, help="Issue number, required for live runs")
@@ -213,7 +216,7 @@ def register(commands):
     start.add_argument("--fail-once", action="store_true", help="Exercise a real failing header assertion")
     start.add_argument("--interactive", action="store_true", help="Prompt at each gate")
     start.add_argument("--step", action="store_true", help="Pause after a single stage")
-    for name in sorted(COMMANDS - {"run"}):
+    for name in sorted(COMMANDS - {"run", "tracker"}):
         command = commands.add_parser(name)
         command.add_argument("id", help="Run ID printed by run")
         if name == "approve":
@@ -223,6 +226,10 @@ def register(commands):
 
 
 def dispatch(args, parser):
+    if args.command == "tracker":
+        from . import tracker
+
+        return tracker.dispatch(args)
     root = Path.cwd() / ".factory" / "runs"
     if root.is_symlink() or root.parent.is_symlink():
         parser.error("Use a local runs directory.")
