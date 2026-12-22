@@ -10,7 +10,7 @@ import sys
 import tempfile
 import uuid
 
-from . import offline, live, providers
+from . import offline, live, providers, policy
 
 STAGES = {
     "INTAKE": "Coordinator", "BRD": "Business Analyst", "PRD": "Product Manager",
@@ -92,6 +92,12 @@ def locked(folder):
 def advance(folder, state):
     stage = state["next"]
     cost = state["step_cost"]
+    denial = policy.authorize(state, STAGES[stage], stage, cost)
+    if denial:
+        state["status"] = "paused"
+        event(state, denial, STAGES[stage], stage)
+        print(f"Policy paused {stage}: {denial}.")
+        return
     if state["spent"] + cost > state["budget"]:
         state["status"] = "budget_stop"
         event(state, "budget_stop", "Coordinator", stage)
@@ -170,6 +176,11 @@ def execute(folder, command, gate=None, step=False):
             if "provider" in state:
                 live.verify(folder / "project", state)
                 if gate == "publish":
+                    denial = policy.authorize(state, "Coordinator", "publish", 0)
+                    if denial:
+                        event(state, denial, "Coordinator", "publish")
+                        save(folder, state)
+                        raise ValueError(f"Publication paused by policy: {denial}.")
                     state["pr_url"] = live.publish(folder / "project", state)
                     event(state, "approved", "Human", gate)
                     state["gate"] = "merge"
@@ -209,6 +220,7 @@ def register(commands):
     tracker.register(commands)
     start = commands.add_parser("run", help="Run offline or dispatch a real --task")
     live.register(start)
+    start.add_argument("--policy", type=Path, help="JSON capability policy and per-role cent limits")
     start.add_argument("--issue", type=int, help="Issue number, required for live runs")
     start.add_argument("--budget-cents", type=int, default=100)
     start.add_argument("--step-cents", type=int, default=1)
@@ -249,6 +261,8 @@ def dispatch(args, parser):
                          max_fixes=args.max_fixes, fixes=0, fail_once=args.fail_once, events=[], artifacts={})
             if args.task is not None:
                 live.configure(args, state)
+            if args.policy:
+                state["policy"] = policy.load(args.policy, set(STAGES.values()))
             print(f"Run {run_id} in {folder}", flush=True)
             save(folder, state)
         else:
