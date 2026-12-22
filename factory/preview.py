@@ -1,0 +1,102 @@
+"""Serve a bounded static preview from an explicit artifact directory."""
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import mimetypes
+from pathlib import Path
+import re
+import time
+from urllib.parse import unquote, urlsplit
+
+from .providers import redact
+
+ALLOWED = {".html", ".css", ".js", ".json", ".png", ".jpg", ".jpeg", ".webp", ".svg"}
+LIMIT = 8 * 1024 * 1024
+SAFE_PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+PRIVATE = re.compile(r"secret|credential|passwd|token|api[-_]?key", re.I)
+
+
+def snapshot(directory):
+    files = {}
+    size = 0
+    for path in sorted(directory.rglob("*")):
+        relative = path.relative_to(directory)
+        if path.is_symlink() or not path.is_file() or path.suffix.lower() not in ALLOWED:
+            continue
+        if any(not SAFE_PART.fullmatch(part) or PRIVATE.search(part) for part in relative.parts):
+            continue
+        if path.resolve() != path:
+            continue
+        size += path.stat().st_size
+        if size > LIMIT or len(files) >= 200:
+            raise ValueError("Use a static preview under 8 MiB with at most 200 files.")
+        data = path.read_bytes()
+        if path.suffix.lower() in {".html", ".css", ".js", ".json", ".svg"}:
+            text = data.decode("utf-8")
+            if "PRIVATE KEY-----" in text or redact(text) != text:
+                raise ValueError("Preview text contains a possible credential. Use sanitized artifacts.")
+        files["/" + relative.as_posix()] = data
+    if "/index.html" not in files:
+        raise ValueError("Preview directory must contain a regular index.html.")
+    return files
+
+
+@contextmanager
+def serve(files, port):
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            address, bound_port = self.server.server_address
+            if self.headers.get("Host") != f"{address}:{bound_port}":
+                self.send_error(400)
+                return
+            path = unquote(urlsplit(self.path).path)
+            path = "/index.html" if path == "/" else path
+            if path not in files:
+                self.send_error(404)
+                return
+            data = files[path]
+            self.send_response(200)
+            self.send_header("Content-Type", mimetypes.guess_type(path)[0] or "application/octet-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'self'; connect-src 'none'; "
+                             "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(2)
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer(("127.0.0.1", port), Handler) as server:
+        server.timeout = 0.5
+        yield server
+
+
+def register(commands):
+    parser = commands.add_parser("preview", help="Serve a bounded local static preview")
+    parser.add_argument("directory", type=Path, help="Directory containing public or synthetic static fixtures")
+    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--seconds", type=int, default=300)
+
+
+def dispatch(args, parser):
+    if not 0 <= args.port <= 65535 or not 1 <= args.seconds <= 3600:
+        parser.error("Use a valid port and a preview duration of 1–3600 seconds.")
+    try:
+        directory = args.directory.resolve(strict=True)
+        with serve(snapshot(directory), args.port) as server:
+            print(json.dumps({"url": f"http://127.0.0.1:{server.server_port}/",
+                              "expires_in_seconds": args.seconds}), flush=True)
+            deadline = time.monotonic() + args.seconds
+            while time.monotonic() < deadline:
+                server.handle_request()
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    except KeyboardInterrupt:
+        return
