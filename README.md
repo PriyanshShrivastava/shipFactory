@@ -164,3 +164,7 @@ The default mock echoes sanitized input. Doctor lists installed commands and whe
 For every live request set a conservative integer `--attempt-cents` allowance and a total `--budget-cents` per invocation. Retries count toward that limit. Defaults are `--timeout 60` seconds and `--retries 0` with at most five retries. Allowances are estimates. Set spending limits with the provider for billing enforcement. Retrying after a timeout can incur another charge.
 
 Only submit text you may share with the selected provider. Known environment credentials and common token patterns are masked. Remove private data yourself before sending. CLI adapters run under your account in a temporary directory and can access local configuration. Review custom commands before enabling them. Use HTTPS for remote endpoints. Never place keys in arguments, tracked files or prompts.
+
+## Advance multiple local runs
+
+Use `./shipfactory batch RUN_ID_1 RUN_ID_2 --jobs 2` from the runs' original working directory. Each worker advances one existing run in its own checkout. Waiting and terminal runs are left alone. The command prints each run's state so you can open its evidence and act on pending approvals. Budgets, test permissions and publication gates remain per run. Resolve conflicts in a reviewed topic branch.

@@ -43,6 +43,9 @@ def main():
     review = commands.add_parser("review", help="Review a local checkout using your signed-in coding assistant")
     review.add_argument("repo", type=Path, nargs="?", default=Path.cwd())
     review.add_argument("--agent", choices=["codex", "claude"], default="codex")
+    batch = commands.add_parser("batch", help="Resume independent runs with bounded concurrency")
+    batch.add_argument("ids", nargs="+", help="Run IDs from the current working directory")
+    batch.add_argument("--jobs", type=int, default=2)
     from factory import engine
     engine.register(commands)
     args = parser.parse_args()
@@ -50,6 +53,13 @@ def main():
         return engine.dispatch(args, parser)
 
     try:
+        if args.command == "batch":
+            from factory.parallel import resume
+
+            root = Path.cwd() / ".factory" / "runs"
+            if root.is_symlink() or root.parent.is_symlink():
+                parser.error("Use a local runs directory.")
+            sys.exit(resume(root, args.ids, args.jobs, engine.execute))
         if args.command in {"doctor", "ask"}:
             return providers.dispatch(args)
         if args.command == "review":
