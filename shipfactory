@@ -36,6 +36,9 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     providers.register(commands)
     commands.add_parser("demo", help="Show a filled-in example plan")
+    share = commands.add_parser("share", help="Print a sanitized Markdown run card")
+    share.add_argument("id")
+    share.add_argument("--public-pr", action="store_true", help="Verify and include a public GitHub link")
     plan = commands.add_parser("plan", help="Create a planning worksheet for a brief")
     source = plan.add_mutually_exclusive_group(required=True)
     source.add_argument("--brief", help="Idea or issue text")
@@ -49,6 +52,9 @@ def main():
     from factory import engine
     engine.register(commands)
     args = parser.parse_args()
+    if args.command == "share":
+        from factory.share import show
+        return show(args.id, args.public_pr)
     if args.command in engine.COMMANDS:
         return engine.dispatch(args, parser)
 
