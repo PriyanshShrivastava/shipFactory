@@ -1,6 +1,6 @@
 # ShipFactory GitHub review instructions
 
-Start with the linked issue and the PR's acceptance criteria. Check the base and head revisions before reviewing changed lines. Trace changes to CLI commands, plugin resources and CI jobs through their callers. Look for missing error handling, regressions in existing inputs, conflicting documentation, and repeated policy logic.
+Start with the linked issue and the PR's acceptance criteria. Expect topic branches to target develop and only admin releases from develop to target main. Check the base and head revisions before reviewing changed lines. Trace changes to CLI commands, plugin resources and CI jobs through their callers. Look for missing error handling, regressions in existing inputs, conflicting documentation, and repeated policy logic.
 
 For workflow changes, verify least-privilege tokens, fork behavior, check names, and the source of the author and reviewer identities. The event sender can differ from the PR author. Check that an owner-authored PR can merge after checks and a contributor PR needs a prior open issue and a current owner approval.
 

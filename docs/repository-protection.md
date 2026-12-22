@@ -1,18 +1,29 @@
-# Maintaining the default branch
+# Branch and release policy
 
-The current personal repository has one administrator, @PriyanshShrivastava. The policy uses the repository owner login and the PR author. It ignores who triggered the workflow. Revisit this identity model before adding admins or transferring the repository.
+Set `develop` as the default branch. Enable squash and merge commits in repository settings. The per-branch rules select the merge method. The repository owner is the sole administrator.
 
-## Two GitHub rulesets
+## Contributions
 
-Import both JSON files under **Settings → Rules → Rulesets** on a fresh repository. Verify the workflow job names and check source before activation. Editing the JSON alone does not change live GitHub settings.
+Create a topic branch at the latest upstream develop commit. Open a PR to develop. The [default branch rules](../.github/default-branch-ruleset.json) require a squash PR, resolved discussions, current base, **Repository checks** and **Linked issue**. The [review rules](../.github/review-ruleset.json) require code owner approval and dismiss stale reviews. Only admins have a PR-only review bypass. The policy job verifies an earlier open issue and current owner approval for other authors. Issue state is checked when the job runs.
 
-- [Protect default branch](../.github/default-branch-ruleset.json) always requires a PR, resolved threads, an up-to-date branch, and passing **Repository checks** and **Linked issue** jobs from GitHub Actions. It blocks deletion and force pushes. Nobody can bypass this ruleset.
-- [Maintainer review](../.github/review-ruleset.json) requires one code owner approval and dismisses stale reviews. The admin has a PR-only bypass here. GitHub applies this exception to the merging actor across PRs. The mandatory **Linked issue** job separately verifies the author's eligibility and requires the owner's approval on the current commit for other authors.
+Git records parent commits. CI checks that the develop tip is an ancestor of the proposed head. Branches created at identical commits have indistinguishable origins. Update stale branches before final review.
 
-## Merge procedure
+## Weekly or fortnightly release
 
-For your own PR, mark it ready, wait for both checks and resolve conversations. Use the review bypass in the squash merge dialog if prompted. For contributor PRs, check the linked issue, inspect the changes and approve the current revision. Review events rerun the policy. Verify the issue is still open before merging. Issue state is sampled at check time. Closing an issue alone does not trigger the workflow.
+The owner reviews the accumulated changes and opens one release PR when ready.
 
-Keep Actions tokens read-only. Review workflow and policy edits before approving fork runs. Enable squash merging, automatic merged-branch deletion, private vulnerability reporting, secret scanning and push protection. Keep CODEOWNERS and the disclosure URL current.
+```sh
+git fetch origin main develop
+git log --oneline origin/main..origin/develop
+gh pr create --base main --head develop --title "Release $(date +%F)" --body-file release-notes.md
+```
 
-Inspect live rules with `gh api repos/{owner}/{repo}/rules/branches/main`. If you rename main, update workflow filters and the push hook. See [GitHub rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository).
+Prepare the release notes first with the scope, verification evidence and rollback steps. Review the final diff after the latest push. Resolve discussions and wait for **Repository checks** and **Release source**. Use a merge commit to preserve ancestry across releases. The release check validates the owner and same-repository develop branch. The admin bypass applies only to the update restriction. Keep develop after the merge.
+
+The [admin restriction](../.github/admin-ruleset.json) permits only admins to update main via a PR. The [release rules](../.github/release-ruleset.json) require both checks without bypass and prevent direct pushes, deletion and force pushes. Main can contain a release merge commit absent from develop, so release PRs test the combined tree without requiring that commit on develop.
+
+## Operations
+
+Import all four rule files under Settings → Rules → Rulesets when setting up another repository. Verify live rules with `gh api repos/{owner}/{repo}/rules/branches/main` and the corresponding develop endpoint. Changes to local JSON require separate application on GitHub.
+
+Keep Actions tokens read-only by default. The routing workflow alone needs PR write permission to close invalid main PRs. It reads metadata only. Never run PR code there. Keep private vulnerability reports, secret scanning and push protection enabled. Update CODEOWNERS and owner comparisons if ownership changes.

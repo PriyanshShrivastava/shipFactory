@@ -2,7 +2,7 @@ name: PR policy
 
 on:
   pull_request:
-    branches: [main]
+    branches: [develop]
     types: [opened, edited, synchronize, reopened, ready_for_review]
 
   pull_request_review:
@@ -19,6 +19,7 @@ concurrency:
 
 jobs:
   issue:
+    if: github.event.pull_request.base.ref == 'develop'
     name: Linked issue
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -26,6 +27,16 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Require the current develop commit
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git merge-base --is-ancestor "$BASE" "$HEAD_SHA" || {
+            echo "Update your topic branch from upstream/develop before merging."
+            exit 1
+          }
       - name: Check branch, issue and owner approval
         env:
           GH_TOKEN: ${{ github.token }}

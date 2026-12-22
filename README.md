@@ -57,7 +57,7 @@ The planning skill can guide the flow in your existing coding assistant. Automat
 ./scripts/check
 ```
 
-Open an issue before a contributor PR. Use a branch like `feat/123-export-csv`, `refact/parser` or `bugFix/save-draft`. The owner approves contributor changes and can merge their own PRs after checks pass.
+Open an issue before a contributor PR. Start from the latest `develop` and target `develop`. The admin promotes `develop` to `main` weekly or every other week. Use a branch like `feat/123-export-csv`, `refact/parser` or `bugFix/save-draft`. The owner approves contributor changes and can merge their own PRs after checks pass.
 
 See [the Codex guide](AGENTS.md), [Claude Code guide](CLAUDE.md) and [GitHub review instructions](.github/copilot-instructions.md) for assistant workflows. See [contributing](CONTRIBUTING.md) for the first-PR workflow, [repository protections](docs/repository-protection.md) for maintainer setup, and the [security policy](SECURITY.md) for private disclosure.
 
