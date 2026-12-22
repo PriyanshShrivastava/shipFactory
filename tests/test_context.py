@@ -30,3 +30,38 @@ class ContextTests(unittest.TestCase):
         self.assertEqual(len(rows), 6)
         for row in rows:
             self.assertEqual(row["retrieval_tests_passed"], row["retrieval_tests"])
+
+
+class LiveContext(unittest.TestCase):
+    def test_provider_receives_only_ranked_windows_and_metrics_survive_restart(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from factory import engine, live
+
+        with TemporaryDirectory() as temp:
+            folder = Path(temp).resolve()
+            state = dict(id="example", issue=12, branch="feat/12-example", source=None, github=None,
+                         provider="local", model="primary", task="invoice export", test=["true"],
+                         timeout=5, step_cost=1, spent=0, budget=50, events=[], artifacts={},
+                         next="INTAKE", fixes=0, status="running", gate=None)
+            engine.save(folder, state)
+            with patch.object(live.providers, "generate", return_value="scope") as generate:
+                engine.execute(folder, "run")
+                project = folder / "project"
+                (project / "invoice.py").write_text("omitted prefix\n" + "line\n" * 499 + "invoice export")
+                (project / "other.txt").write_text("unrelated sentinel")
+                (project / ".env").write_text("invoice hidden sentinel")
+                live.command(project, "git", "add", "invoice.py", "other.txt", ".env")
+                engine.execute(folder, "approve", "prd")
+                prompt = generate.call_args.args[1]
+            self.assertIn("invoice.py", prompt)
+            for excluded in ("omitted prefix", "unrelated sentinel", "hidden sentinel"):
+                self.assertNotIn(excluded, prompt)
+            state = engine.execute(folder, "status")
+            row = state["usage"][-1]
+            self.assertEqual(row["stage"], "ARCHITECTURE")
+            self.assertEqual(row["windows"], 1)
+            self.assertLessEqual(row["context_chars"], context.LIMITS["ARCHITECTURE"])
+            self.assertGreater(row["input_tokens_estimate"], 0)
+            self.assertIn("context chars", (folder / "USAGE.md").read_text())

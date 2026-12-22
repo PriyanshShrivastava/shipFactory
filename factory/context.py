@@ -43,6 +43,7 @@ def ranked(query, stage, files):
 
 def pack(state, stage, files):
     advice = state.get("advice", "")
+    state["context_metrics"] = {"windows": 0, "context_chars": len(advice)}
     if stage not in LIMITS:
         return advice
     query = state["task"] + " " + state["artifacts"].get(f"BUG-{state['fixes']}.md", "")[:500]
@@ -61,17 +62,21 @@ def pack(state, stage, files):
             windows.append(entry)
         if len(windows) == 16:
             break
-    return json.dumps({"routing": advice, "files": windows}, ensure_ascii=False)
+    payload = json.dumps({"routing": advice, "files": windows}, ensure_ascii=False)
+    state["context_metrics"] = {"windows": len(windows), "context_chars": len(payload)}
+    return payload
 
 
 def record(state, stage, prompt):
     usage = state.setdefault("usage", [])
-    usage.append({"stage": stage, "input_tokens_estimate": math.ceil(len(prompt.encode()) / 4),
+    usage.append({**state.get("context_metrics", {"windows": 0, "context_chars": 0}),
+                  "stage": stage, "input_tokens_estimate": math.ceil(len(prompt.encode()) / 4),
                   "model": redact(state.get("selected_model", state["model"])),
                   "reserved_cents": state["spent"]})
     total = sum(item["input_tokens_estimate"] for item in usage)
     state["artifacts"]["USAGE.md"] = (
         f"Estimated prompt tokens {total} using UTF-8 bytes divided by four. "
         f"Reserved {state['spent']} cents. Actual billing unknown.\n\n"
-        + "\n".join(f"- {row['stage']} · {row['model']} · {row['input_tokens_estimate']}" for row in usage)
+        + "\n".join(f"- {row['stage']} · {row['model']} · {row['input_tokens_estimate']} estimated tokens · "
+                    f"{row['windows']} windows · {row['context_chars']} context chars" for row in usage)
     )
