@@ -1,0 +1,24 @@
+# Pull request evidence
+
+The read-only PR job runs the demo and checks, then captures the README and configured static HTML pages with Chromium. It uploads output, base screenshots, proposed screenshots and pixel differences for seven days. A black diff means the viewport matched. This covers the first configured viewport of self-contained static pages. JavaScript and external resources are disabled. For interactive apps attach separate screenshots from synthetic data.
+
+The summary workflow uses the default branch after the evidence run completes. It reads metadata and patches through the GitHub API. It never executes PR code or downloads untrusted artifacts. Its first comment records the tested revision and links to the workflow run. Later commits refresh the summary and its artifact link. The refreshed summary asks for manual review of the new revision. Review the latest required checks before merging.
+
+## Advisory review
+
+Set the Actions repository secret `GEMINI_API_KEY` in Settings → Secrets and variables → Actions. With no key, the summary explains the skip. Set the repository variable `SHIPFACTORY_AI_REVIEW=false` to disable model requests. Fork runs receive no provider credentials. For a fork, review the proposed revision locally with `./shipfactory review /path/to/trusted/checkout`. For a private local model, pipe a sanitized diff to `./shipfactory ask --provider local --model MODEL_ID --attempt-cents 1 --budget-cents 1` with a compatible local server.
+
+Review [config.json](../evidence/config.json) before enabling. At most one advisory comment per PR is selected from the first 100 comments. Eligible same-repository patches go to Gemini. The default limits input to 16,000 patch characters and output to 800 tokens in a single request. Price depends on model and account. Use provider quotas to limit spend. Generated files, tiny changes and documentation-only patches are skipped. If the service is unavailable, use manual review. The two mandatory checks and human review rules remain independent.
+
+## Reproduce screenshots
+
+Run in a trusted clone with Python 3.10+ and Git. The local baseline is the first parent of HEAD. In CI this is the base of the synthetic merge. Update a baseline by reviewing and merging the intended change. Add local static examples to `pages`. Use synthetic examples without personal data or credentials.
+
+```sh
+python3 -m venv /tmp/shipfactory-visual
+/tmp/shipfactory-visual/bin/pip install playwright==1.56.0 pillow==12.2.0 markdown==3.10
+/tmp/shipfactory-visual/bin/python -m playwright install chromium --only-shell
+/tmp/shipfactory-visual/bin/python -m evidence.capture
+```
+
+Inspect `pr-evidence/README-head.png`, `README-base.png`, `README-diff.png`, `demo.txt` and `tests.txt`. If the page is missing, verify the configured path and the checkout depth.
