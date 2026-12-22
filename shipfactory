@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Plan a change or review a local repository."""
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parent
+TEMPLATE = ROOT / "plugins/shipfactory/skills/plan/delivery-plan.md"
+DEMO = ROOT / "docs/demo-plan.md"
+
+
+def review_repository(target, agent):
+    target = target.expanduser().resolve(strict=True)
+    if not target.is_dir():
+        sys.exit("Provide a local repository directory.")
+    prompt = (TEMPLATE.parents[1] / "review/SKILL.md").read_text(encoding="utf-8")
+    if agent == "codex":
+        command = ["codex", "exec", "--sandbox", "read-only", "--ephemeral", "-"]
+    else:
+        command = ["claude", "-p", "--no-session-persistence", "--tools", "Read,Glob,Grep",
+                   "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}']
+    try:
+        result = subprocess.run(command, input=prompt, text=True, cwd=target)
+    except FileNotFoundError:
+        sys.exit(f"Install and sign in to {agent} or choose another --agent.")
+    sys.exit(result.returncode)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("demo", help="Show a filled-in example plan")
+    plan = commands.add_parser("plan", help="Create a planning worksheet for a brief")
+    source = plan.add_mutually_exclusive_group(required=True)
+    source.add_argument("--brief", help="Idea or issue text")
+    source.add_argument("--brief-file", type=Path, help="UTF-8 text or Markdown file")
+    review = commands.add_parser("review", help="Review a local checkout using your signed-in coding assistant")
+    review.add_argument("repo", type=Path, nargs="?", default=Path.cwd())
+    review.add_argument("--agent", choices=["codex", "claude"], default="codex")
+    args = parser.parse_args()
+
+    try:
+        if args.command == "review":
+            review_repository(args.repo, args.agent)
+        if args.command == "demo":
+            print(DEMO.read_text(encoding="utf-8"), end="")
+            return
+        brief = args.brief_file.read_text(encoding="utf-8") if args.brief_file else args.brief
+        brief = brief.strip()
+        if not brief:
+            plan.error("the brief must contain text")
+
+        # Indent verbatim so a brief cannot accidentally introduce plan headings.
+        quoted_brief = "\n".join(f"    {line}" for line in brief.splitlines())
+        print(f"# Project brief\n\n{quoted_brief}\n\n{TEMPLATE.read_text(encoding='utf-8')}", end="")
+    except (OSError, UnicodeError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()

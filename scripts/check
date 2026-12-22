@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+for script in .githooks/* scripts/setup scripts/check scripts/check-paths; do
+  bash -n "$script"
+done
+scripts/check-paths
+git diff --check
+git diff --cached --check
+python3 -m unittest discover -s tests -v

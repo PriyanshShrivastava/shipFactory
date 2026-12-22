@@ -1,0 +1,8 @@
+{
+  "name": "shipfactory",
+  "version": "0.2.0",
+  "description": "Plan a software change or review a repository for bugs, defensive controls, maintainability and documentation.",
+  "author": {
+    "name": "ShipFactory maintainers"
+  }
+}
