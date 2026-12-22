@@ -34,13 +34,19 @@ The [reviewer](plugins/shipfactory/skills/review/SKILL.md) traces behavior throu
 
 ## Delivery flow
 
-| Stage | Roles | Artifact |
+Use the role guides in order for a supervised change. Each role owns one artifact. Reference upstream decisions by ID and share only sanitized evidence. The implementation patch is the Git diff for the issue branch.
+
+| Stage | Role | Primary artifact |
 | --- | --- | --- |
-| Define | Business analyst and product manager | Problem, scope, and testable acceptance criteria |
-| Plan | Architect, designer, and scrum master | Approach, first PR, dependencies, and human approval |
-| Build | Developer | Issue-linked topic branch or worktree and focused diff |
-| Verify | QA and reviewer | Commands, results, and risk or rollback notes on the PR |
-| Ship | Release manager | Human-reviewed merge and approved rollout |
+| Define | [Business Analyst](agents/business-analyst.md) | `requirements.md` |
+| Scope | [Product Manager](agents/product-manager.md) | `scope.md` |
+| Design | [CTO / Architect](agents/cto-architect.md) | `architecture.md` |
+| Design | [Designer](agents/designer.md) | `interaction.md` |
+| Plan | [Scrum Master](agents/scrum-master.md) | `sequence.md` |
+| Build | [Developer](agents/developer.md) | `implementation.patch` |
+| Verify | [QA / Tester](agents/qa-tester.md) | `evidence.md` |
+| Review | [Reviewer / Security](agents/reviewer-security.md) | `review.md` |
+| Ship | [Release Manager](agents/release-manager.md) | `release.md` |
 
 The planning skill can guide the flow in your existing coding assistant. Automated agent dispatch, provider routing, per-run budgets, and the optional Jev decision layer are roadmap items.
 
