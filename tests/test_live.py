@@ -1,0 +1,88 @@
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from factory import engine, live
+
+
+class Dispatch(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.folder = self.root / "run"
+        self.folder.mkdir()
+        self.state = dict(id="abc", issue=22, branch="feat/22-example", source=None, github=None,
+                          model="example", provider="local", test=[sys.executable, "test.py"],
+                          task="Add a greeting", timeout=5, step_cost=1, budget=50, spent=0, events=[],
+                          status="running", next="INTAKE", gate=None, max_fixes=2, fixes=0, artifacts={})
+
+    def test_live_repair_and_draft(self):
+        attempts = []
+        def reply(provider, prompt, **kwargs):
+            if "Stage DEVELOPMENT," in prompt:
+                attempts.append(prompt)
+                return json.dumps({"files": {"test.py": f"assert {len(attempts)} == 2\n"}})
+            if "Stage REVIEW," in prompt or "Stage QA_REPORT," in prompt:
+                return '{"passed": true, "report": "checked"}'
+            return "A stage result"
+
+        engine.save(self.folder, self.state)
+        with patch.object(live.providers, "generate", side_effect=reply):
+            state = engine.execute(self.folder, "run")
+            for gate in ("prd", "architecture", "test", "test", "merge", "deploy"):
+                self.assertEqual(state["gate"], gate)
+                state = engine.execute(self.folder, "approve", gate)
+        self.assertEqual(state["status"], "complete")
+        self.assertIn("Exit 1", attempts[-1])
+        self.assertIn("Exit 0", state["artifacts"]["QA_REPORT.md"])
+        self.assertTrue((self.folder / "project/test.py").exists())
+        self.assertIn("Closes #22", state["artifacts"]["PR_READY.md"])
+
+    def test_local_clone_and_publication(self):
+        source = self.root / "source"
+        live.setup(source, self.state)
+        self.state.update(source=str(source), base=self.state["branch"], branch="feat/22-next")
+        project = self.folder / "project"
+        live.setup(project, self.state)
+        self.state.update(parent=live.command(project, "git", "rev-parse", "HEAD"), github="owner/repo")
+        live.edits(project, self.state, '{"files":{"hello.txt":"hello"}}')
+        remote = self.root / "remote.git"
+        live.command(self.root, "git", "init", "--bare", str(remote))
+        real = live.command
+        def fake(cwd, *args, **kwargs):
+            if args[:2] == ("gh", "api"):
+                return '{"state":"open"}'
+            if args[:3] == ("gh", "pr", "list"):
+                return "[]"
+            if args[:3] == ("gh", "pr", "create"):
+                self.assertIn("--draft", args)
+                self.assertIn("Closes #22", kwargs["stdin"])
+                return "https://github.com/owner/repo/pull/23"
+            if args[:2] == ("git", "push"):
+                return real(cwd, "git", "push", str(remote), args[-1])
+            if args[:2] == ("git", "commit"):
+                return real(cwd, "git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args[1:])
+            return real(cwd, *args, **kwargs)
+
+        with patch.object(live, "command", side_effect=fake):
+            self.assertTrue(live.publish(project, self.state).endswith("/23"))
+        self.assertEqual(real(remote, "git", "branch", "--format=%(refname:short)"), self.state["branch"])
+        self.assertFalse((source / "hello.txt").exists())
+
+    def test_forbidden_edits(self):
+        for path in ("../escape", ".git/config", ".env", "/etc/example", "secrets.txt"):
+            with self.assertRaises(ValueError):
+                live.edits(self.root, self.state, json.dumps({"files": {path: "x"}}))
+
+    def test_fail_closed(self):
+        engine.save(self.folder, self.state)
+        with patch.object(live.providers, "generate", side_effect=live.providers.ProviderError("offline")):
+            with self.assertRaises(live.providers.ProviderError):
+                engine.execute(self.folder, "run")
+        state = json.loads((self.folder / "state.json").read_text())
+        self.assertEqual(state["spent"], 2)
+        self.assertEqual(state["next"], "BRD")
