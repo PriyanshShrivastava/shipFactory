@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -63,6 +65,11 @@ class Dispatch(unittest.TestCase):
             if args[:3] == ("gh", "pr", "create"):
                 self.assertIn("--draft", args)
                 self.assertIn("Closes #22", kwargs["stdin"])
+                event = self.root / "event.json"
+                event.write_text(json.dumps({"pull_request": {"body": kwargs["stdin"]}}))
+                policy = Path(__file__).resolve().parents[1] / "scripts/pr-policy.py"
+                subprocess.run([sys.executable, policy, "--description"],
+                               env={**os.environ, "GITHUB_EVENT_PATH": str(event)}, check=True)
                 return "https://github.com/owner/repo/pull/23"
             if args[:2] == ("git", "push"):
                 return real(cwd, "git", "push", str(remote), args[-1])
