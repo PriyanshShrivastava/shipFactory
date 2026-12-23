@@ -54,7 +54,7 @@ The checks are deterministic. They run before dispatch and at tool entry points,
 
 Revocation applies to one actor and capability or to all actors with quoted `"*"`. It persists across resume. Run it from the original working directory. An active step holds the run lock. If the command reports the run busy, retry between steps or after the current step stops. Set `SHIPFACTORY_KILL_SWITCH=1` to pause live operations at the next policy check in that process. A new run is required to grant permissions again.
 
-These permissions govern ShipFactory's tool entry points on trusted projects. The approved test command runs project code under your OS account. An argument allowance gives that command access to any files and network operations the OS permits. Git and provider subprocesses can use local configuration, and earlier handoff artifacts may contain previously authorized excerpts. Use a disposable environment for untrusted code. Centrally administered layers, immediate in-flight termination and named CI agent sets need separate implementation.
+These permissions govern ShipFactory's tool entry points on trusted projects. The approved test command runs project code under your OS account. An argument allowance gives that command access to any files and network operations the OS permits. Git and provider subprocesses can use local configuration, and earlier handoff artifacts may contain previously authorized excerpts. Use a disposable environment for untrusted code. To stop an entire run, use `cancel`. It can terminate supported local subprocesses. Revoking one permission still takes effect between steps. Centrally administered layers and named CI agent sets need separate implementation.
 
 ## Legacy policy
 

@@ -125,6 +125,19 @@ class ScopedGovernance(unittest.TestCase):
                     engine.live.edits(project, state, answer)
             self.assertEqual(list(project.iterdir()), [])
 
+    def test_pending_cancellation_takes_precedence_over_revocation(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            state = dict(id="abcdef123456", next="BRD", status="paused", gate=None,
+                         provider="local", model="example", spent=0, budget=50,
+                         events=[], artifacts={}, policy=scoped(run=[]))
+            engine.save(folder, state)
+            (folder / engine.cancellation.REQUEST).mkdir()
+            result = engine.execute(folder, "revoke", actor="Developer", capability="edit")
+            self.assertEqual(result["status"], "cancelled")
+            self.assertNotIn("revoked_permissions", result)
+            self.assertEqual(engine.execute(folder, "status")["events"][-1]["event"], "cancelled")
+
     def test_checkout_context_skips_disallowed_files_before_read(self):
         with TemporaryDirectory() as tmp:
             project = Path(tmp).resolve()

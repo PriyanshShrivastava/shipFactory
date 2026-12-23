@@ -10,7 +10,7 @@ import sys
 import tempfile
 import uuid
 
-from . import offline, live, providers, policy
+from . import cancellation, offline, live, providers, policy
 
 STAGES = {
     "INTAKE": "Coordinator", "BRD": "Business Analyst", "PRD": "Product Manager",
@@ -75,6 +75,10 @@ def save(folder, state):
     export(folder, state)
 
 
+class Busy(ValueError):
+    pass
+
+
 @contextmanager
 def locked(folder):
     try:
@@ -85,7 +89,7 @@ def locked(folder):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise ValueError("Run is busy. Retry after this step.") from None
+            raise Busy("Run is busy. Retry after this step.") from None
         yield
 
 
@@ -127,6 +131,7 @@ def advance(folder, state):
                 save(folder, state)
             backend = live if real else offline
             body, passed = backend.respond(stage, state, folder / "project")
+            cancellation.check()
     except policy.Denied:
         state["status"] = "paused"
         print(f"Policy paused {stage}. See events.jsonl for the permission decision.")
@@ -177,15 +182,38 @@ def advance(folder, state):
         state["status"] = "complete"
 
 
+def cancel_state(state):
+    state["status"] = "cancelled"
+    event(state, "cancelled", "Human", state["next"])
+
+
+def request_cancel(folder):
+    try:
+        return execute(folder, "cancel")
+    except Busy:
+        (folder / cancellation.REQUEST).mkdir(mode=0o700, exist_ok=True)
+        # A stage may release the lock between the first attempt and the marker write.
+        try:
+            return execute(folder, "cancel")
+        except Busy:
+            return None
+
+
 def execute(folder, command, gate=None, step=False, *, actor=None, capability=None):
     with locked(folder):
         state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
         if command == "status":
-            export(folder, state)
+            if state["status"] not in TERMINAL and (folder / cancellation.REQUEST).exists():
+                cancel_state(state)
+                save(folder, state)
+            else:
+                export(folder, state)
             return state
         if state["status"] in TERMINAL:
             raise ValueError(f"Run already ended with {state['status']}.")
-        if command == "revoke":
+        if command == "cancel" or (folder / cancellation.REQUEST).exists():
+            cancel_state(state)
+        elif command == "revoke":
             if not policy.scoped(state) or actor not in {*STAGES.values(), "*"} or capability not in policy.SCOPED:
                 raise ValueError("Revocation requires a version-2 run, registered actor and valid capability.")
             revoked = state.setdefault("revoked_permissions", [])
@@ -195,9 +223,6 @@ def execute(folder, command, gate=None, step=False, *, actor=None, capability=No
                 event(state, f"permission {capability} revoked for {actor}", "Human", state["next"])
                 save(folder, state)
             return state
-        if command == "cancel":
-            state["status"] = "cancelled"
-            event(state, "cancelled", "Human", state["next"])
         elif command == "pause":
             state["status"] = "paused"
             event(state, "paused", "Human", state["next"])
@@ -244,7 +269,12 @@ def execute(folder, command, gate=None, step=False, *, actor=None, capability=No
             state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
             if state["status"] != "running":
                 break
-            advance(folder, state)
+            try:
+                with cancellation.scope(folder):
+                    advance(folder, state)
+                    cancellation.check()
+            except cancellation.Cancelled:
+                cancel_state(state)
             if step and state["status"] == "running":
                 state["status"] = "paused"
                 event(state, "paused", "Coordinator", state["next"])
@@ -315,8 +345,14 @@ def dispatch(args, parser):
             folder = root / args.id
             if not re.fullmatch("[a-f0-9]{12}", args.id) or folder.is_symlink() or not folder.is_dir():
                 parser.error("Unknown run. Use its ID from the original working directory.")
-        state = execute(folder, args.command, getattr(args, "gate", None), getattr(args, "step", False),
-                        actor=getattr(args, "actor", None), capability=getattr(args, "capability", None))
+        if args.command == "cancel":
+            state = request_cancel(folder)
+            if state is None:
+                print("Cancellation requested. Use status to confirm the run has stopped.")
+                return
+        else:
+            state = execute(folder, args.command, getattr(args, "gate", None), getattr(args, "step", False),
+                            actor=getattr(args, "actor", None), capability=getattr(args, "capability", None))
         while True:
             print(summary(state))
             if state["status"] != "waiting":

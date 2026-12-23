@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -96,7 +97,49 @@ class OfflineRun(unittest.TestCase):
         self.cli("approve", self.run_id, "prd", code=2)
         self.assertFalse((self.folder / "DESIGN.md").exists())
         with engine.locked(self.folder):
-            self.cli("cancel", self.run_id, code=2)
+            self.assertIn("Cancellation requested", self.cli("cancel", self.run_id))
+        self.assertIn("cancelled", self.cli("status", self.run_id))
+        self.cli("resume", self.run_id, code=2)
+
+    def test_cancel_stops_active_local_provider_and_prevents_next_stage(self):
+        ready = self.root / "provider-started"
+        stub = self.root / "claude"
+        stub.write_text(
+            f"#!{sys.executable}\n"
+            "from pathlib import Path\n"
+            "import subprocess, sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+            f"Path({str(ready)!r}).touch()\n"
+            "child.wait()\n"
+        )
+        stub.chmod(0o755)
+        env = {"PATH": str(self.root) + os.pathsep + os.environ["PATH"]}
+        with subprocess.Popen(
+            [sys.executable, CLI, "run", "--idea", "Small fixture", "--issue", "42",
+             "--test", "true", "--provider", "claude", "--timeout", "60"],
+            cwd=self.root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        ) as worker:
+            try:
+                deadline = time.monotonic() + 8
+                while not ready.exists() and time.monotonic() < deadline and worker.poll() is None:
+                    time.sleep(0.05)
+                self.assertTrue(ready.exists(), "The stub did not start")
+                self.folder = next((self.root / ".factory/runs").iterdir())
+                self.run_id = self.folder.name
+                self.assertIn("Cancellation requested", self.cli("cancel", self.run_id))
+                out, errors = worker.communicate(timeout=6)
+                self.assertEqual(worker.returncode, 0, errors)
+                self.assertIn("cancelled", out)
+                state = self.read()
+                self.assertEqual(state["status"], "cancelled")
+                self.assertEqual(state["next"], "BRD")
+                self.assertEqual(state["events"][-1]["event"], "cancelled")
+                self.assertFalse((self.folder / "BRD.md").exists())
+                self.cli("resume", self.run_id, code=2)
+            finally:
+                if worker.poll() is None:
+                    worker.kill()
+                    worker.wait()
 
     def test_redaction_before_checkpoint(self):
         self.start("--step")

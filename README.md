@@ -99,7 +99,7 @@ RUN_ID=123456789abc
 ./shipfactory status "$RUN_ID"
 ```
 
-Use `./shipfactory pause "$RUN_ID"` between stages and `./shipfactory resume "$RUN_ID"` after a pause or interruption. Add `--step` to run, approve or resume to stop after one stage. Resume preserves pending approvals. Use `./shipfactory cancel "$RUN_ID"` to end an unfinished run and keep its evidence.
+Use `./shipfactory pause "$RUN_ID"` between stages and `./shipfactory resume "$RUN_ID"` after a pause or interruption. Add `--step` to run, approve or resume to stop after one stage. Resume preserves pending approvals. Use `./shipfactory cancel "$RUN_ID"` to end an unfinished run and keep its evidence. If a stage is busy, the command records a cancellation request. Local provider and test processes check it at most every 200 ms and stop their subprocess group. In-flight API, routing, and publication calls keep their existing timeouts. Their results cannot start another stage once cancellation is observed. Use `status` to confirm the recorded outcome.
 
 ### Evidence and troubleshooting
 
