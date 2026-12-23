@@ -42,7 +42,7 @@ def snapshot(directory):
 
 
 @contextmanager
-def serve(files, port):
+def serve(files, port, *, snapshot=None):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             address, bound_port = self.server.server_address
@@ -51,17 +51,21 @@ def serve(files, port):
                 return
             path = unquote(urlsplit(self.path).path)
             path = "/index.html" if path == "/" else path
-            if path not in files:
+            if path == "/snapshot.json" and snapshot is not None:
+                data = snapshot()
+            elif path in files:
+                data = files[path]
+            else:
                 self.send_error(404)
                 return
-            data = files[path]
             self.send_response(200)
             self.send_header("Content-Type", mimetypes.guess_type(path)[0] or "application/octet-stream")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            connections = "'self'" if snapshot is not None else "'none'"
             self.send_header("Content-Security-Policy",
-                             "default-src 'self'; connect-src 'none'; "
+                             f"default-src 'self'; connect-src {connections}; "
                              "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(data)

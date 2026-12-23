@@ -109,6 +109,14 @@ Each run has a private directory at `.factory/runs/<id>/` under the directory wh
 - **Fix limit** — `--max-fixes 2` permits two repairs. Use `--fail-once --max-fixes 0` to see a failed run. Budget and fix stops return exit code 1. Start a new run to change limits.
 - **Run busy** — Another process is checkpointing. Retry after it finishes. For an unknown ID, check your directory. For a changed fixture, inspect the branch and restore the expected revision before resuming.
 
+## Inspect a run
+
+From the run's working directory, start `./shipfactory dashboard RUN_ID` and open the printed loopback URL. The read-only dashboard shows workflow states, approval checkpoints, reserved budget, repair attempts and a filterable audit log. It makes zero model calls.
+
+![Read-only dashboard showing an offline run at the merge approval gate](docs/run-dashboard.png)
+
+The server reads one local checkpoint and packaged assets. Browser export contains allowlisted metadata. See the [dashboard guide](docs/run-dashboard.md) for the permissions matrix, limits and browser smoke test.
+
 ## Run a real task
 
 Use a trusted local project, or supply a GitHub repository for publication. The local command clones the committed base into the run folder. Your original working tree stays separate. Omit both repository options for a new local idea. Provide an issue number and the exact test command you trust.

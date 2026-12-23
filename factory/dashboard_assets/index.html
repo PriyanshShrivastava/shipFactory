@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Run activity | ShipFactory</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script defer src="/dashboard.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <div class="wrap bar-content">
+      <a class="brand" href="/">Ship<span>Factory</span></a>
+      <div class="tools"><span class="mode">Read only</span><button id="theme" type="button">Switch theme</button></div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="title-row">
+      <h1>Run activity</h1>
+      <span id="live" class="live" role="status">Loading checkpoint</span>
+    </div>
+    <dl class="summary">
+      <div><dt>Run status</dt><dd id="status">—</dd></div>
+      <div><dt>Next checkpoint</dt><dd id="checkpoint">—</dd></div>
+      <div><dt>Budget</dt><dd><span id="budget">—</span><span class="meta" id="provider"></span></dd></div>
+      <div><dt>Repair attempts</dt><dd id="fixes">—</dd></div>
+    </dl>
+    <div class="layout">
+      <section class="stages" aria-labelledby="workflow">
+        <h2 id="workflow">Workflow</h2>
+        <ol id="stages"></ol>
+      </section>
+      <section class="activity" aria-labelledby="audit">
+        <div class="section-heading">
+          <h2 id="audit">Audit log</h2>
+          <button id="export" type="button" disabled>Export JSON</button>
+        </div>
+        <div class="filters">
+          <label>Search events<input type="search" id="search" placeholder="Actor, event or stage"></label>
+          <label>Actor<select id="actor"><option value="">All actors</option></select></label>
+          <label>Event type<select id="event-type"><option value="">All events</option></select></label>
+          <label>Severity<select id="severity"><option value="">All severities</option><option value="attention">Needs attention</option><option value="info">Info</option></select></label>
+        </div>
+        <p id="result-count">Waiting for run events.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Actor / stage</th><th scope="col">Event</th><th scope="col">Allowance</th></tr></thead>
+            <tbody id="events"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
