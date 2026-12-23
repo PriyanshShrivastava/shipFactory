@@ -98,7 +98,8 @@ class OfflineRun(unittest.TestCase):
         self.assertFalse((self.folder / "DESIGN.md").exists())
         with engine.locked(self.folder):
             self.assertIn("Cancellation requested", self.cli("cancel", self.run_id))
-        self.assertIn("cancelled", self.cli("resume", self.run_id))
+        self.assertIn("cancelled", self.cli("status", self.run_id))
+        self.cli("resume", self.run_id, code=2)
 
     def test_cancel_stops_active_local_provider_and_prevents_next_stage(self):
         ready = self.root / "provider-started"

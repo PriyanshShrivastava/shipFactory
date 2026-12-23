@@ -182,7 +182,11 @@ def execute(folder, command, gate=None, step=False):
     with locked(folder):
         state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
         if command == "status":
-            export(folder, state)
+            if state["status"] not in TERMINAL and (folder / cancellation.REQUEST).exists():
+                cancel_state(state)
+                save(folder, state)
+            else:
+                export(folder, state)
             return state
         if state["status"] in TERMINAL:
             raise ValueError(f"Run already ended with {state['status']}.")
