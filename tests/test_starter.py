@@ -78,9 +78,35 @@ class PullRequestPolicyTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertIsNone(policy.linked_issue(body))
 
+    description = (
+        "\n\n## Problem and expected outcome\n\nExports should report a useful error.\n\n"
+        "## Changes and scope\n\nValidate the destination before writing.\n\n"
+        "## Verification\n\nRan the export tests.\n\n"
+        "## Risks and rollout\n\nRevert the commit to restore the earlier behavior.\n\n"
+        "## Reviewer notes\n\nStart with the invalid-path test."
+    )
+
+    def test_description_rejects_template_markers_empty_and_fenced_headings(self):
+        template = (ROOT / ".github/pull_request_template.md").read_text(encoding="utf-8")
+        for body in (
+            template,
+            self.description.replace("Ran the export tests.", "TBD"),
+            self.description.replace("Ran the export tests.", "- [x]"),
+            self.description + "\n## Verification\nDuplicate.",
+            "```md\n" + self.description + "\n```",
+        ):
+            with self.subTest(body=body), self.assertRaisesRegex(SystemExit, "Verification"):
+                policy.check_description(body)
+        policy.check_description(self.description)
+
+    def test_owner_must_still_describe_the_change(self):
+        self.pr.update(user={"login": "Owner"}, body=None)
+        with self.assertRaisesRegex(SystemExit, "PR template"):
+            self.check()
+
     def setUp(self):
         self.pr = {
-            "number": 18, "title": "Export data", "body": "## Linked issue\nRefs #17",
+            "number": 18, "title": "Export data", "body": "## Linked issue\nRefs #17" + self.description,
             "user": {"login": "contributor"}, "head": {"ref": "feat/export", "sha": "new"},
         }
         self.review = {"user": {"login": "owner"}, "state": "APPROVED", "commit_id": "new"}
@@ -90,7 +116,7 @@ class PullRequestPolicyTests(unittest.TestCase):
             policy.check_policy("owner/repo", self.pr, "owner")
 
     def test_owner_is_exempt_from_issue_and_review(self):
-        self.pr.update(user={"login": "Owner"}, body=None)
+        self.pr.update(user={"login": "Owner"}, body=self.description)
         for branch in ("feat/export", "refact/save", "docs/22-help", "bugFix/save", "fix/save"):
             self.pr["head"]["ref"] = branch
             self.check()
@@ -113,7 +139,7 @@ class PullRequestPolicyTests(unittest.TestCase):
         for issue in ({"pull_request": {}}, {"state": "closed"}):
             with self.assertRaisesRegex(SystemExit, "open issue"):
                 self.check(issue)
-        self.pr["body"] = "## Linked issue\nRefs #19"
+        self.pr["body"] = "## Linked issue\nRefs #19" + self.description
         with self.assertRaisesRegex(SystemExit, "open issue"):
             self.check({"state": "open"})
 

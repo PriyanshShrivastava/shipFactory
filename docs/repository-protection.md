@@ -18,7 +18,7 @@ git log --oneline origin/main..origin/develop
 gh pr create --base main --head develop --title "Release $(date +%F)" --body-file release-notes.md
 ```
 
-Prepare the release notes first with the scope, verification evidence and rollback steps. Review the final diff after the latest push. Resolve discussions and wait for **Repository checks** and **Release source**. Use a merge commit to preserve ancestry across releases. The release check validates the owner and same-repository develop branch. The admin bypass applies only to the update restriction. Keep develop after the merge.
+Prepare the release notes with all five sections from the [PR template guide](../.github/PULL_REQUEST_TEMPLATE_GUIDE.md). Review the final diff after the latest push. Resolve discussions and wait for **Repository checks** and **Release source**. Use a merge commit to preserve ancestry across releases. The release check validates the owner and same-repository develop branch. The admin bypass applies only to the update restriction. Keep develop after the merge.
 
 The [admin restriction](../.github/admin-ruleset.json) permits only admins to update main via a PR. The [release rules](../.github/release-ruleset.json) require both checks without bypass and prevent direct pushes, deletion and force pushes. Main can contain a release merge commit absent from develop, so release PRs test the combined tree without requiring that commit on develop.
 
