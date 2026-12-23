@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import tempfile
 
-from . import guardrails, providers
+from . import cancellation, guardrails, providers
 
 SKILLS = Path(__file__).resolve().parents[1] / "plugins/shipfactory/skills"
 ROLES = {
@@ -196,7 +196,7 @@ def edits(project, state, answer):
 def test(project, state):
     with tempfile.TemporaryDirectory() as temp:
         env = {"HOME": temp, "PATH": os.environ["PATH"], "CI": "true"}
-        result = subprocess.run(state["test"], cwd=project, env=env, timeout=state["timeout"],
+        result = cancellation.run(state["test"], cwd=project, env=env, timeout=state["timeout"],
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, errors="replace")
     verify(project, state)
     if re.search(r"(?m)^Ran 0 tests? in ", result.stdout):

@@ -13,6 +13,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import build_opener, HTTPRedirectHandler, Request
 
+from . import cancellation
+
 APIS = {
     "openai": ("OPENAI_API_KEY", "https://api.openai.com/v1"),
     "anthropic": ("ANTHROPIC_API_KEY", "https://api.anthropic.com/v1"),
@@ -109,7 +111,7 @@ def cli_call(name, prompt, timeout):
         key = {"codex": "OPENAI_API_KEY", "grok": "XAI_API_KEY", "claude": "ANTHROPIC_API_KEY"}.get(name)
         if key and name not in {"codex", "claude"} and os.getenv(key):
             env[key] = os.environ[key]
-        result = subprocess.run(command, input=prompt, cwd=work, env=env, capture_output=True,
+        result = cancellation.run(command, input=prompt, cwd=work, env=env, capture_output=True,
                                 encoding="utf-8", timeout=timeout)
         if result.returncode:
             raise ProviderError("CLI failed. Check authentication and supported options.")
@@ -125,6 +127,7 @@ def generate(name, prompt, *, model="", timeout=60, retries=0, attempt_cents=0, 
     if name == "mock":
         return "Offline mock response\n" + prompt
     for index in range(retries + 1):
+        cancellation.check()
         if (index + 1) * attempt_cents > budget_cents:
             raise ProviderError("Attempt would exceed the configured budget.")
         try:
@@ -145,6 +148,7 @@ def generate(name, prompt, *, model="", timeout=60, retries=0, attempt_cents=0, 
             pass
         except (ValueError, TypeError, KeyError, IndexError, OverflowError):
             raise ProviderError("Invalid configuration or response. Check provider format.") from None
+    cancellation.check()
     raise ProviderError("Provider unavailable. Check connectivity, timeout and quota.")
 
 
