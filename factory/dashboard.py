@@ -1,0 +1,130 @@
+"""Render a bounded, read-only run snapshot on loopback."""
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import time
+
+from . import engine, preview, providers
+
+ASSETS = Path(__file__).parent / "dashboard_assets"
+STATE_LIMIT = 8 * 1024 * 1024
+EVENT_LIMIT = 1000
+STATUSES = {"paused", "running", "waiting", *engine.TERMINAL}
+GATES = {*engine.GATES.values(), "test", "publish"}
+ACTORS = {"Human", *engine.STAGES.values()}
+EVENTS = {
+    "reserved", "passed", "failed", "approved", "awaiting approval", "paused", "cancelled",
+    "budget_stop", "fix_limit", "budget 50%", "budget 80%", "budget 100%",
+    "kill switch", "actor allowance exceeded",
+}
+
+
+def option(value, allowed):
+    return value if isinstance(value, str) and value in allowed else None
+
+
+def count(value):
+    return value if type(value) is int and 0 <= value <= 2**31 - 1 else None
+
+
+def timestamp(value):
+    if not isinstance(value, str) or len(value) > 40:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+        return parsed.astimezone(timezone.utc).isoformat() if parsed.tzinfo else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def project_state(state):
+    if not isinstance(state, dict) or not isinstance(state.get("events"), list):
+        raise ValueError("Invalid run checkpoint.")
+    events = []
+    for raw in state["events"][-EVENT_LIMIT:]:
+        if not isinstance(raw, dict):
+            continue
+        stamp = timestamp(raw.get("timestamp"))
+        kind = option(raw.get("event"), EVENTS)
+        detail = raw.get("event")
+        if isinstance(detail, str) and detail.startswith("denied capability "):
+            kind = "permission denied"
+        if not stamp or not kind:
+            continue
+        events.append({
+            "timestamp": stamp, "event": kind,
+            "stage": option(raw.get("stage"), {*engine.STAGES, *GATES}),
+            "actor": option(raw.get("actor"), ACTORS),
+            "provider": option(raw.get("provider"), providers.NAMES),
+            "allowance_cents": count(raw.get("allowance_cents")),
+            "cost_cents": count(raw.get("cost_cents")),
+        })
+    reported_state = option(state.get("status"), STATUSES)
+    if reported_state is None:
+        raise ValueError("Invalid run status.")
+    return {
+        "status": reported_state, "gate": option(state.get("gate"), GATES),
+        "next": option(state.get("next"), engine.STAGES),
+        "stages": engine.STAGES, "events": events,
+        "events_omitted": len(state["events"]) - len(events),
+        "provider": option(state.get("provider", "mock"), providers.NAMES),
+        "spent": count(state.get("spent")), "budget": count(state.get("budget")),
+        "fixes": count(state.get("fixes")),
+    }
+
+
+def read_state(run_id):
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    descriptor = os.open(".", directory_flags)
+    try:
+        for part in (".factory", "runs", run_id):
+            child = os.open(part, directory_flags, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+        with os.fdopen(os.open("state.json", flags, dir_fd=descriptor), "rb") as stream:
+            properties = os.fstat(stream.fileno())
+            if not stat.S_ISREG(properties.st_mode) or properties.st_size > STATE_LIMIT:
+                raise ValueError("Checkpoint exceeds limits.")
+            payload = stream.read(STATE_LIMIT + 1)
+            if len(payload) > STATE_LIMIT:
+                raise ValueError("Checkpoint exceeds limits.")
+            return project_state(json.loads(payload))
+    finally:
+        os.close(descriptor)
+
+
+def register(commands):
+    parser = commands.add_parser("dashboard", help="Inspect a local run in a read-only browser dashboard")
+    parser.add_argument("id")
+    parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--seconds", type=int, default=900)
+
+
+def dispatch(args, parser):
+    if not re.fullmatch("[a-f0-9]{12}", args.id) or not 0 <= args.port <= 65535 or not 1 <= args.seconds <= 3600:
+        parser.error("Use a 12-character run ID, valid port, and duration of 1–3600 seconds.")
+    if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
+        parser.error("Use macOS, Linux or WSL for the dashboard.")
+    files = {f"/{name}": (ASSETS / name).read_bytes() for name in ("index.html", "dashboard.css", "dashboard.js")}
+
+    def snapshot():
+        try:
+            view = read_state(args.id)
+        except (OSError, ValueError, RecursionError):
+            view = {"error": "Run unavailable. Check its ID, directory and checkpoint."}
+        return json.dumps(view).encode("utf-8")
+
+    try:
+        with preview.serve(files, args.port, snapshot=snapshot) as server:
+            print(f"Dashboard http://127.0.0.1:{server.server_port}/", flush=True)
+            deadline = time.monotonic() + args.seconds
+            while time.monotonic() < deadline:
+                server.handle_request()
+    except KeyboardInterrupt:
+        return
+    except OSError:
+        parser.error("Unable to bind the local dashboard port.")
