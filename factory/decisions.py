@@ -71,7 +71,7 @@ class JevDecisionEngine(RulesDecisionEngine):
 
 def decide(state, kind, query, options):
     start = time.monotonic()
-    remote = os.getenv("SHIPFACTORY_JEV") == "1" and bool(os.getenv("TYPESAFE_API_KEY"))
+    remote = state.get("policy", {}).get("version") != 2 and os.getenv("SHIPFACTORY_JEV") == "1" and bool(os.getenv("TYPESAFE_API_KEY"))
     fallback = "disabled"
     chosen = None
     if remote and kind != "context" and len(options) > 1:

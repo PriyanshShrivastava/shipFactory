@@ -135,6 +135,20 @@ Follow each printed approval command. Read the PRD and architecture first. At **
 
 A failed test or negative QA/reviewer verdict returns evidence to the developer and requires another test approval. At **publish**, check the target and diff. Approval pushes only the issue branch and opens a linked draft PR. Local-only runs stop at a PR draft artifact. **Merge** and **deploy** are human confirmations that advance the checklist. Perform those actions separately. Use the status, pause, resume and cancel commands above for recovery.
 
+## Scope a live run
+
+Use a [version-2 run policy](docs/run-policy.md) to limit role access by capability, repository, base branch, provider, path, exact test command and expiry. Add `--policy ./policy.json --approve-spend` and an explicit provider to the live run command. Every configured layer must allow the operation. Denials and revocations are recorded in `events.jsonl`.
+
+| Permission | What it controls |
+| --- | --- |
+| Read and edit | Repository excerpts shared with roles and paths the developer may change |
+| Test | Exact command and arguments, after human approval |
+| Inference, network, spend and secret | Provider dispatch, estimated allowances and use of configured credentials |
+| Handoff | Previous role artifacts and detailed evidence shared with another role |
+| GitHub and publication | Issue lookup, issue branch push and draft PR creation after approval |
+
+Run `./shipfactory revoke RUN_ID "Developer" edit` from the run's working directory to remove that capability before subsequent steps. Scoped runs use deterministic routing and skip provider dispatch when mandatory permissions fail. The policy governs ShipFactory's tools. Use a disposable environment for untrusted project code.
+
 ## Local previews
 
 Use the [local static preview guide](docs/local-preview.md) to review a build with synthetic data and no cloud credentials.

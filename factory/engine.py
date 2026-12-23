@@ -21,7 +21,7 @@ STAGES = {
 }
 GATES = {"PRD": "prd", "ARCHITECTURE": "architecture", "PR_READY": "merge", "RELEASE": "deploy"}
 TERMINAL = {"complete", "cancelled", "budget_stop", "fix_limit"}
-COMMANDS = {"tracker", "run", "pause", "resume", "status", "approve", "cancel"}
+COMMANDS = {"revoke", "tracker", "run", "pause", "resume", "status", "approve", "cancel"}
 
 
 def atomic(path, data):
@@ -92,6 +92,8 @@ def locked(folder):
 def advance(folder, state):
     stage = state["next"]
     cost = state["step_cost"]
+    if policy.scoped(state) and stage in {"INTAKE", "PR_READY"}:
+        cost = 0
     denial = policy.authorize(state, STAGES[stage], stage, cost)
     if denial:
         state["status"] = "paused"
@@ -103,13 +105,32 @@ def advance(folder, state):
         event(state, "budget_stop", "Coordinator", stage)
         return
     real = "provider" in state
-    if real:
-        # Reserve before dispatch. A timeout or crash can still incur a charge.
-        state["spent"] += cost
-        event(state, "reserved", STAGES[stage], stage, cost)
-        save(folder, state)
-    backend = live if real else offline
-    body, passed = backend.respond(stage, state, folder / "project")
+    actor = STAGES[stage]
+    decisions = {}
+
+    def audit(capability, denial):
+        key = (capability, denial)
+        if key in decisions:
+            decisions[key]["occurrences"] += 1
+        else:
+            event(state, f"permission {capability}: {denial or 'allowed'}", actor, stage)
+            decisions[key] = state["events"][-1]
+            decisions[key]["occurrences"] = 1
+
+    try:
+        with policy.enforce(state, actor, audit):
+            if real:
+                live.preflight(state, stage)
+                # Reserve before dispatch. A timeout or crash can still incur a charge.
+                state["spent"] += cost
+                event(state, "reserved", actor, stage, cost)
+                save(folder, state)
+            backend = live if real else offline
+            body, passed = backend.respond(stage, state, folder / "project")
+    except policy.Denied:
+        state["status"] = "paused"
+        print(f"Policy paused {stage}. See events.jsonl for the permission decision.")
+        return
     if real:
         body = providers.redact(body)
     # Persist only sanitized text. Configuration and process environments stay out of state.
@@ -156,7 +177,7 @@ def advance(folder, state):
         state["status"] = "complete"
 
 
-def execute(folder, command, gate=None, step=False):
+def execute(folder, command, gate=None, step=False, *, actor=None, capability=None):
     with locked(folder):
         state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
         if command == "status":
@@ -164,6 +185,16 @@ def execute(folder, command, gate=None, step=False):
             return state
         if state["status"] in TERMINAL:
             raise ValueError(f"Run already ended with {state['status']}.")
+        if command == "revoke":
+            if not policy.scoped(state) or actor not in {*STAGES.values(), "*"} or capability not in policy.SCOPED:
+                raise ValueError("Revocation requires a version-2 run, registered actor and valid capability.")
+            revoked = state.setdefault("revoked_permissions", [])
+            rule = {"actor": actor, "capability": capability}
+            if rule not in revoked:
+                revoked.append(rule)
+                event(state, f"permission {capability} revoked for {actor}", "Human", state["next"])
+                save(folder, state)
+            return state
         if command == "cancel":
             state["status"] = "cancelled"
             event(state, "cancelled", "Human", state["next"])
@@ -181,7 +212,14 @@ def execute(folder, command, gate=None, step=False):
                         event(state, denial, "Coordinator", "publish")
                         save(folder, state)
                         raise ValueError(f"Publication paused by policy: {denial}.")
-                    state["pr_url"] = live.publish(folder / "project", state)
+                    def audit_publish(checked, result):
+                        event(state, f"permission {checked}: {result or 'allowed'}", "Coordinator", "publish")
+                    try:
+                        with policy.enforce(state, "Coordinator", audit_publish):
+                            state["pr_url"] = live.publish(folder / "project", state)
+                    except policy.Denied:
+                        save(folder, state)
+                        raise
                     event(state, "approved", "Human", gate)
                     state["gate"] = "merge"
                     save(folder, state)
@@ -220,6 +258,7 @@ def register(commands):
     tracker.register(commands)
     start = commands.add_parser("run", help="Run offline or dispatch a real --task")
     live.register(start)
+    start.add_argument("--approve-spend", action="store_true", help="Approve scoped live run allowances")
     start.add_argument("--policy", type=Path, help="JSON capability policy and per-role cent limits")
     start.add_argument("--issue", type=int, help="Issue number, required for live runs")
     start.add_argument("--budget-cents", type=int, default=100)
@@ -231,6 +270,9 @@ def register(commands):
     for name in sorted(COMMANDS - {"run", "tracker"}):
         command = commands.add_parser(name)
         command.add_argument("id", help="Run ID printed by run")
+        if name == "revoke":
+            command.add_argument("actor", choices=sorted({"*", *STAGES.values()}))
+            command.add_argument("capability", choices=sorted(policy.SCOPED))
         if name == "approve":
             command.add_argument("gate", choices=[*GATES.values(), "test", "publish"])
         if name in ("approve", "resume"):
@@ -255,21 +297,26 @@ def dispatch(args, parser):
                 parser.error("Use a positive issue and nonnegative limits.")
             run_id = uuid.uuid4().hex[:12]
             folder = root / run_id
-            folder.mkdir(mode=0o700, parents=True)
             state = dict(id=run_id, issue=args.issue, status="running", next="INTAKE", gate=None,
                          spent=0, budget=args.budget_cents, step_cost=args.step_cents,
                          max_fixes=args.max_fixes, fixes=0, fail_once=args.fail_once, events=[], artifacts={})
-            if args.task is not None:
-                live.configure(args, state)
             if args.policy:
                 state["policy"] = policy.load(args.policy, set(STAGES.values()))
+            if policy.scoped(state) and (not args.task or not args.approve_spend):
+                parser.error("Version-2 policies require a live task and explicit --approve-spend.")
+            if policy.scoped(state) and args.provider == "auto":
+                parser.error("Version-2 policies require an explicit --provider.")
+            if args.task is not None:
+                live.configure(args, state)
+            folder.mkdir(mode=0o700, parents=True)
             print(f"Run {run_id} in {folder}", flush=True)
             save(folder, state)
         else:
             folder = root / args.id
             if not re.fullmatch("[a-f0-9]{12}", args.id) or folder.is_symlink() or not folder.is_dir():
                 parser.error("Unknown run. Use its ID from the original working directory.")
-        state = execute(folder, args.command, getattr(args, "gate", None), getattr(args, "step", False))
+        state = execute(folder, args.command, getattr(args, "gate", None), getattr(args, "step", False),
+                        actor=getattr(args, "actor", None), capability=getattr(args, "capability", None))
         while True:
             print(summary(state))
             if state["status"] != "waiting":
