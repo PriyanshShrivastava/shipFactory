@@ -59,3 +59,23 @@ class TrackerTests(unittest.TestCase):
             get.assert_called_once()
             client.sync(24, "a" * 12, "cancelled")
             self.assertEqual(get.call_args.args[:3], ("issues/comments/1", "-X", "PATCH"))
+
+    def test_project_queue_filters_other_repos_and_pages(self):
+        client = tracker.GitHub("org/project", "org/3")
+
+        def row(number, date="2026-12-23", repo="org/project", status="Ready", archived=False,
+                state="OPEN", labels=()):
+            return {"isArchived": archived, "status": {"name": status}, "content": {
+                "number": number, "createdAt": date, "state": state,
+                "repository": {"nameWithOwner": repo}, "assignees": {"totalCount": 0},
+                "labels": {"pageInfo": {"hasNextPage": False}, "nodes": [{"name": name} for name in labels]},
+            }}
+
+        pages = [{"data": {"node": {"items": {"nodes": entries}}}} for entries in (
+            [row(5), row(6, repo="org/other"), row(7, status="Done")],
+            [row(2, "2026-12-22"), row(8, labels=["blocked"]), row(9, archived=True),
+             row(10, state="CLOSED"), {"isArchived": False, "status": {"name": "Ready"}, "content": {}}],
+        )]
+        with patch.object(client, "read_json", side_effect=[{"id": "project-node"}, pages]) as read:
+            self.assertEqual(client.ready(), [2, 5])
+        self.assertIn("--paginate", read.call_args.args[0])
