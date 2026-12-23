@@ -9,6 +9,34 @@ import time
 import uuid
 
 READY = "ready"
+PROJECT_ITEMS = """
+query($project: ID!, $field: String!, $endCursor: String) {
+  node(id: $project) {
+    ... on ProjectV2 {
+      items(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          isArchived
+          status: fieldValueByName(name: $field) {
+            ... on ProjectV2ItemFieldSingleSelectValue { name }
+          }
+          content {
+            ... on Issue {
+              number createdAt state
+              repository { nameWithOwner }
+              assignees(first: 1) { totalCount }
+              labels(first: 100) {
+                nodes { name }
+                pageInfo { hasNextPage }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"""
 STATUS = {
     "waiting": "Waiting for a human decision",
     "paused": "Paused",
@@ -21,24 +49,62 @@ STATUS = {
 
 
 class GitHub:
-    def __init__(self, repo):
+    def __init__(self, repo, project=None, project_field="Status", project_ready="Ready"):
         if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repo):
             raise ValueError("Use owner/repo.")
+        if project and not re.fullmatch(r"[A-Za-z0-9-]+/[1-9][0-9]*", project):
+            raise ValueError("Use --project OWNER/NUMBER.")
         self.repo = repo
+        self.project = project
+        self.project_field = project_field
+        self.project_ready = project_ready
 
     def get(self, path, *args):
         cmd = ["gh", "api", f"repos/{self.repo}/{path}", *args]
+        return self.read_json(cmd)
+
+    @staticmethod
+    def read_json(cmd):
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
         if result.returncode:
             raise ValueError("Tracker request failed. Check GitHub authentication and issue permissions.")
         return json.loads(result.stdout)
 
     def ready(self):
+        if self.project:
+            return self.ready_from_project()
         pages = self.get("issues?state=open&labels=ready&sort=created&direction=asc&per_page=100",
                          "--paginate", "--slurp")
         return [item["number"] for page in pages for item in page
                 if "pull_request" not in item and not item["assignees"]
                 and not any(label["name"] == "blocked" for label in item["labels"])]
+
+    def ready_from_project(self):
+        owner, number = self.project.split("/")
+        project = self.read_json(["gh", "project", "view", number, "--owner", owner, "--format", "json"])
+        pages = self.read_json([
+            "gh", "api", "graphql", "--paginate", "--slurp", "-f", "query=" + PROJECT_ITEMS,
+            "-f", "project=" + project["id"], "-f", "field=" + self.project_field,
+        ])
+        eligible = {}
+        for page in pages:
+            node = page.get("data", {}).get("node")
+            if page.get("errors") or not node or "items" not in node:
+                raise ValueError("Cannot read project items. Verify Projects read access.")
+            for item in node["items"]["nodes"]:
+                if not item or item["isArchived"] or (item["status"] or {}).get("name") != self.project_ready:
+                    continue
+                issue = item["content"] or {}
+                if "number" not in issue or issue["state"] != "OPEN":
+                    continue
+                if issue["repository"]["nameWithOwner"].casefold() != self.repo.casefold():
+                    continue
+                labels = issue["labels"]
+                if (issue["assignees"]["totalCount"] or labels["pageInfo"]["hasNextPage"]
+                        or any(label["name"] == "blocked" for label in labels["nodes"])):
+                    continue
+                eligible[issue["number"]] = issue["createdAt"]
+        return sorted(eligible, key=lambda number: (eligible[number], number))
 
     def sync(self, issue, run_id, status):
         marker = f"<!-- shipfactory-status {run_id} -->"
@@ -107,6 +173,9 @@ def sync(tracker, db, state, token, now, ttl):
 def register(commands):
     tracker = commands.add_parser("tracker", help="Claim and sync a ready GitHub issue")
     tracker.add_argument("--repo", required=True)
+    tracker.add_argument("--project", help="Read ready items from a GitHub project OWNER/NUMBER")
+    tracker.add_argument("--project-field", default="Status", help="Single-select field for readiness")
+    tracker.add_argument("--project-ready", default="Ready", help="Ready option in the project field")
     tracker.add_argument("--lease-db", type=Path,
                          default=Path.home() / ".local/state/shipfactory/leases.sqlite")
     tracker.add_argument("--ttl", type=int, default=1800)
@@ -122,7 +191,7 @@ def register(commands):
 
 def dispatch(args):
     try:
-        tracker = GitHub(args.repo)
+        tracker = GitHub(args.repo, args.project, args.project_field, args.project_ready)
         if not 60 <= args.ttl <= 86400:
             raise ValueError("Lease TTL must be 60–86400 seconds.")
         db = database(args.lease_db)
