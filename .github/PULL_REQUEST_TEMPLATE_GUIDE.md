@@ -1,15 +1,19 @@
 # Preparing a pull request
 
-Open an issue first and leave it open during review. Branch from upstream `develop` and target `develop` and use a name from [the contributor guide](../CONTRIBUTING.md). Keep the opening heading in the PR template and replace the placeholder with a single line.
+Start from upstream develop and choose a topic branch name from the [contributor guide](../CONTRIBUTING.md). GitHub fills in the [template](pull_request_template.md) when you create a PR in the browser. For the CLI, start with `gh pr create --base develop --template .github/pull_request_template.md` or pass a completed description with `--body-file`.
 
-```md
-## Linked issue
+Open an issue first and leave it open during review. Keep the Linked issue heading first and add a single line such as `Closes #123` for a complete fix or `Refs #123` for an incremental PR. The linked issue must predate the PR. If you opened the PR first, create a replacement after filing the issue. The repository owner may omit the issue section.
 
-Closes #123
-```
+Fill in these five sections for every PR, including owner-authored changes, dependency bumps and releases.
 
-Use `Refs #123` for incremental work. The check reads the description and verifies the number in this repository. The issue must predate the PR. If you opened the PR first, open an issue and create a replacement PR using the same commits. The sole admin can omit the issue section on their own PRs.
+| Section | What reviewers need |
+| --- | --- |
+| Problem and expected outcome | The current behavior, who it affects and what should change |
+| Changes and scope | Behavior changed, acceptance criteria covered and any related work left open |
+| Verification | Commands and results, relevant evidence, and reasons for skipped checks |
+| Risks and rollout | Compatibility, migration, configuration and rollback details, as applicable |
+| Reviewer notes | A starting file, a trade-off or a scenario worth trying |
 
-Explain the problem and observable result. Include commands with outcomes, relevant screenshots, skipped checks and any migration or rollback notes. When asking for review, call out unclear tradeoffs.
+For small changes, one concrete sentence per section is enough. Explain inapplicable items. For example, a documentation-only change can say that reverting the commit restores the previous text. Replace HTML prompt comments and placeholder text with your own details.
 
-The **Linked issue** job also checks branch naming and maintainer review. A pending approval can leave the job red until the owner reviews. A new push requires fresh approval. Reopen a mistakenly closed issue and rerun the check. Reviewers should keep the issue open through merge.
+**Linked issue** checks the contribution description along with branch naming, issue eligibility and maintainer review. **Release source** checks the release description. Keep the release summary and evidence current as develop advances. Editing a description reruns the corresponding check.
