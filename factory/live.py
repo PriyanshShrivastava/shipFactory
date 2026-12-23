@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import tempfile
 
-from . import providers
+from . import guardrails, providers
 
 SKILLS = Path(__file__).resolve().parents[1] / "plugins/shipfactory/skills"
 ROLES = {
@@ -250,6 +250,19 @@ def respond(stage, state, project):
         state["artifacts"][f"TEST-{state['fixes']}.md"] = evidence
         if code:
             return evidence, False
+    if stage == "REVIEW":
+        paths = command(project, "git", "diff", "--cached", "--name-only", "-z").split("\0")
+        patch = command(project, "git", "diff", "--cached", "--no-ext-diff", "--no-color")
+        try:
+            command(project, "git", "diff", "--cached", "--check")
+            whitespace_ok = True
+        except ValueError:
+            whitespace_ok = False
+        results = guardrails.checks(state, patch, [path for path in paths if path], whitespace_ok)
+        evidence = guardrails.report(results)
+        state["artifacts"]["GUARDRAILS.md"] = evidence
+        if not all(passed for passed, _ in results.values()):
+            return evidence, False
     prompt = prompt_for(project, state, stage, evidence)
     if find_spec("factory.context"):
         from .context import record
@@ -288,8 +301,22 @@ def publish(project, state):
         if prs[0]["headRefOid"] != head:
             raise ValueError("Existing PR has a different head.")
         return prs[0]["url"]
-    body = (f"## Linked issue\n\nCloses #{state['issue']}\n\n## Verification\n\n"
-            f"Configured test command exited 0. QA and review passed for tree {state['tree']}.\n"
-            "Detailed evidence is retained in the local run directory.")
+    body = (
+        f"## Linked issue\n\nCloses #{state['issue']}\n\n"
+        "## Problem and expected outcome\n\n"
+        f"Deliver the acceptance criteria recorded in issue #{state['issue']}. "
+        "The maintainer should confirm the behavior in the issue before approving.\n\n"
+        "## Changes and scope\n\n"
+        f"This draft contains the implementation and any test edits in reviewed tree {state['tree']}. "
+        "See Files changed for the implementation and test paths.\n\n"
+        "## Verification\n\n"
+        "The configured test command exited 0, and the QA and reviewer stages passed. "
+        "The run directory contains the command output and review evidence.\n\n"
+        "## Risks and rollout\n\n"
+        "Deployment requires separate operator approval. Review any migration or configuration changes "
+        "before deployment. Revert the merged change to roll back the code.\n\n"
+        "## Reviewer notes\n\n"
+        "Start with the linked issue, then compare the tests and implementation against its acceptance criteria."
+    )
     return command(project, "gh", "pr", "create", "--draft", "--repo", repo, "--base", state["base"],
                    "--head", branch, "--title", title, "--body-file", "-", stdin=body)

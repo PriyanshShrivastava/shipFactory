@@ -1,4 +1,4 @@
-"""Verify the issue declared in a GitHub pull request."""
+"""Validate pull request descriptions, issue links and review decisions."""
 
 import json
 import os
@@ -8,11 +8,57 @@ import subprocess
 import sys
 
 
+REQUIRED_SECTIONS = (
+    "Problem and expected outcome",
+    "Changes and scope",
+    "Verification",
+    "Risks and rollout",
+    "Reviewer notes",
+)
+
+
+def visible_body(body):
+    return re.sub(r"<!--.*?(?:-->|\Z)", "", body or "", flags=re.DOTALL)
+
+
+def check_description(body):
+    sections = {}
+    heading = None
+    fence = None
+    for line in visible_body(body).splitlines():
+        block = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if fence:
+            if block and block[1].startswith(fence) and not block[2].strip():
+                fence = None
+        elif block:
+            fence = block[1]
+        else:
+            match = re.fullmatch(r" {0,3}##[ \t]+(.+?)[ \t]*", line)
+            if match:
+                heading = match[1].casefold()
+                sections.setdefault(heading, []).append([])
+                continue
+        if heading:
+            sections[heading][-1].append(line)
+
+    incomplete = []
+    for section in REQUIRED_SECTIONS:
+        entries = sections.get(section.casefold(), [])
+        content = "\n".join(entries[0]).strip() if len(entries) == 1 else ""
+        content = re.sub(r"(?m)^\s*[-*+]\s+\[[ xX]\]\s*$", "", content).strip()
+        if (not re.search(r"[^\W_]", content) or
+                re.fullmatch(r"(?:[-*+][ \t]+)?(?:todo|tbd|n/?a|none)[.!]?", content, re.I)):
+            incomplete.append(section)
+    if incomplete:
+        sys.exit("Fill in each section of the PR template once: " + ", ".join(incomplete)
+                 + ". Explain any skipped checks or inapplicable items.")
+
+
 def linked_issue(body):
     """Read the first nonblank line under the template's leading heading."""
     if not body:
         return None
-    body = re.sub(r"<!--.*?(?:-->|\Z)", "", body, flags=re.DOTALL)
+    body = visible_body(body)
     lines = [line.strip() for line in body.splitlines() if line.strip()]
     if len(lines) < 2 or lines[0].lower() != "## linked issue":
         return None
@@ -58,6 +104,8 @@ def check_policy(repo, pr, owner):
     if RESERVED_NAME.search(pr["title"] + "\n" + (pr.get("body") or "")):
         sys.exit("Keep the PR title and description focused on the change. Remove assistant names.")
 
+    check_description(pr.get("body"))
+
     # The repository owner is the sole admin. Never infer privileges from the event sender.
     if author.casefold() == owner.casefold():
         return
@@ -83,6 +131,8 @@ def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--branch":
         return check_branch(sys.argv[2])
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    if sys.argv[1:] == ["--description"]:
+        return check_description(event["pull_request"].get("body"))
     repo = event["repository"]["full_name"]
     pr = github(f"repos/{repo}/pulls/{event['pull_request']['number']}")
     if pr["head"]["sha"] != event["pull_request"]["head"]["sha"]:
