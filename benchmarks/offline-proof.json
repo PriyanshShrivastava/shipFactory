@@ -1,0 +1,130 @@
+{
+  "scenario": "synthetic CSV header repair",
+  "status": "complete",
+  "gates_approved": [
+    "prd",
+    "architecture",
+    "merge",
+    "deploy"
+  ],
+  "fixes": 1,
+  "qa": "PASS. Three assertions passed for empty input, Unicode with commas and embedded quotes.",
+  "actual_cost_cents": 0,
+  "duration_seconds": 2.922,
+  "context_retrieval": [
+    {
+      "task": "small",
+      "mode": "baseline",
+      "tokens_estimate": 8552,
+      "time_ms": 0.193,
+      "cost_cents": 0,
+      "retrieval_tests_passed": 1,
+      "retrieval_tests": 1,
+      "review_findings": null,
+      "human_corrections": null,
+      "decisions": []
+    },
+    {
+      "task": "small",
+      "mode": "ranked",
+      "tokens_estimate": 72,
+      "time_ms": 7.438,
+      "cost_cents": 0,
+      "retrieval_tests_passed": 1,
+      "retrieval_tests": 1,
+      "review_findings": null,
+      "human_corrections": null,
+      "decisions": [
+        {
+          "kind": "context",
+          "options": [
+            "0"
+          ],
+          "chosen": "0",
+          "confidence": 1.0,
+          "latency_ms": 0.13,
+          "cost_cents": 0,
+          "fallback": "disabled",
+          "stage": null
+        }
+      ]
+    },
+    {
+      "task": "medium",
+      "mode": "baseline",
+      "tokens_estimate": 9368,
+      "time_ms": 0.126,
+      "cost_cents": 0,
+      "retrieval_tests_passed": 3,
+      "retrieval_tests": 3,
+      "review_findings": null,
+      "human_corrections": null,
+      "decisions": []
+    },
+    {
+      "task": "medium",
+      "mode": "ranked",
+      "tokens_estimate": 203,
+      "time_ms": 3.392,
+      "cost_cents": 0,
+      "retrieval_tests_passed": 3,
+      "retrieval_tests": 3,
+      "review_findings": null,
+      "human_corrections": null,
+      "decisions": [
+        {
+          "kind": "context",
+          "options": [
+            "0",
+            "1",
+            "2"
+          ],
+          "chosen": "0",
+          "confidence": 0.33333333333333337,
+          "latency_ms": 0.06,
+          "cost_cents": 0,
+          "fallback": "disabled",
+          "stage": null
+        }
+      ]
+    },
+    {
+      "task": "risky",
+      "mode": "baseline",
+      "tokens_estimate": 8963,
+      "time_ms": 0.109,
+      "cost_cents": 0,
+      "retrieval_tests_passed": 2,
+      "retrieval_tests": 2,
+      "review_findings": null,
+      "human_corrections": null,
+      "decisions": []
+    },
+    {
+      "task": "risky",
+      "mode": "ranked",
+      "tokens_estimate": 140,
+      "time_ms": 3.176,
+      "cost_cents": 0,
+      "retrieval_tests_passed": 2,
+      "retrieval_tests": 2,
+      "review_findings": null,
+      "human_corrections": null,
+      "decisions": [
+        {
+          "kind": "context",
+          "options": [
+            "0",
+            "1"
+          ],
+          "chosen": "0",
+          "confidence": 0.5,
+          "latency_ms": 0.05,
+          "cost_cents": 0,
+          "fallback": "disabled",
+          "stage": null
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -15,7 +17,7 @@ class Dispatch(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         self.folder = self.root / "run"
         self.folder.mkdir()
-        self.state = dict(id="abc", issue=22, branch="feat/22-example", source=None, github=None,
+        self.state = dict(id="abc", issue=22, branch="feat/22-run-abc", source=None, github=None,
                           model="example", provider="local", test=[sys.executable, "test.py"],
                           task="Add a greeting", timeout=5, step_cost=1, budget=50, spent=0, events=[],
                           status="running", next="INTAKE", gate=None, max_fixes=2, fixes=0, artifacts={})
@@ -42,6 +44,7 @@ class Dispatch(unittest.TestCase):
         self.assertIn("Exit 0", state["artifacts"]["QA_REPORT.md"])
         self.assertTrue((self.folder / "project/test.py").exists())
         self.assertIn("Closes #22", state["artifacts"]["PR_READY.md"])
+        self.assertIn("security: PASS", state["artifacts"]["GUARDRAILS.md"])
 
     def test_local_clone_and_publication(self):
         source = self.root / "source"
@@ -62,6 +65,11 @@ class Dispatch(unittest.TestCase):
             if args[:3] == ("gh", "pr", "create"):
                 self.assertIn("--draft", args)
                 self.assertIn("Closes #22", kwargs["stdin"])
+                event = self.root / "event.json"
+                event.write_text(json.dumps({"pull_request": {"body": kwargs["stdin"]}}))
+                policy = Path(__file__).resolve().parents[1] / "scripts/pr-policy.py"
+                subprocess.run([sys.executable, policy, "--description"],
+                               env={**os.environ, "GITHUB_EVENT_PATH": str(event)}, check=True)
                 return "https://github.com/owner/repo/pull/23"
             if args[:2] == ("git", "push"):
                 return real(cwd, "git", "push", str(remote), args[-1])
