@@ -14,11 +14,18 @@ cd shipFactory
 ./shipfactory doctor
 ```
 
-**Start an idea** in a fresh local Git project. Replace the example issue number and brief with your own.
+Start with `./shipfactory` and choose **idea**, **review**, **continue** or **demo**. You can also start directly.
 
 ```sh
-./shipfactory run --idea "Build a length converter CLI and unittest suite" --issue 42 --test "python3 -m unittest discover"
+./shipfactory --idea "Help freelancers get invoices paid on time"
+./shipfactory --review ../my-app
 ```
+
+With **idea**, choose **brainstorm** to compare three directions, **build** to develop a specific solution or **plan** for an offline worksheet. Omit the text to enter your brief at the prompt. Guided review asks for the repository and confirmation before sharing context with your signed-in CLI.
+
+For live work, confirm the provider and estimated allowance. Review requirements, product scope, design, architecture and sprint in order. Approve, replace the document, or send feedback to the author. At sprint approval choose Python, Node or a trusted test command. Inspect the patch before agreeing to run project code. Press Enter at a decision to stop, then use **continue** with the printed run ID. Follow progress in another terminal with `./shipfactory dashboard RUN_ID`.
+
+Guided projects use a generated local tracking number and isolated branch. They need no GitHub issue. Test and review evidence stays in the run folder. Use the explicit `run` command for a GitHub draft PR, a custom provider, policy or budget.
 
 **Change an existing project** using its committed develop branch. Substitute the checkout path and its trusted test command. Use `--base main` for a main-based project.
 
@@ -26,7 +33,7 @@ cd shipFactory
 ./shipfactory run --repo ../my-app --task "Add input validation and regression tests" --issue 43 --test "python3 -m unittest discover"
 ```
 
-Follow the approval commands printed at each checkpoint. Both examples stay local apart from calls to the selected model. To publish, replace `--repo ../my-app` with `--github owner/project` and use an open issue in that repository. See [live setup and gates](#run-a-real-task).
+Follow the approval commands printed at each checkpoint. Local runs share selected context with the chosen provider. To publish, replace `--repo ../my-app` with `--github owner/project` and use an open issue in that repository. See [live setup and gates](#run-a-real-task).
 
 ### Try the offline exercise
 
@@ -253,3 +260,33 @@ Only submit text you may share with the selected provider. Known environment cre
 ## Advance multiple local runs
 
 Use `./shipfactory batch RUN_ID_1 RUN_ID_2 --jobs 2` from the runs' original working directory. Each worker advances one existing run in its own checkout. Waiting and terminal runs are left alone. The command prints each run's state so you can open its evidence and act on pending approvals. Budgets, test permissions and publication gates remain per run. Resolve conflicts in a reviewed topic branch.
+
+## Brainstorm and approve a build
+
+From a trusted working directory, sign in to a supported CLI and describe your users, constraints and timeline. This example creates a local project. Use an open issue and `--github owner/repo` for draft publication.
+
+```sh
+./shipfactory run --brainstorm --idea "Suggest three small tools for freelance tutors. One weekend, Python standard library, local storage." \
+  --issue 50 --test "python3 -m unittest discover -s tests" \
+  --budget-cents 30 --step-cents 1 --timeout 180 --approve-spend
+```
+
+Read the printed BRD file. Approve the recommendation or replace it with the selected brief before approving. In the following commands replace RUN_ID with the printed ID.
+
+```sh
+echo "Build a local lesson fee calculator for tutors with Python unittest coverage." | ./shipfactory revise RUN_ID idea
+./shipfactory approve RUN_ID idea
+./shipfactory dashboard RUN_ID
+```
+
+Keep the browser open and use a second terminal in the same directory for approvals. Follow each printed command. The gates are **idea → PRD → design → architecture → sprint and remaining budget → test → publication (GitHub only) → merge → deploy**. Sprint approval starts test planning and development. Inspect the patch before authorizing test execution. Merge and deployment remain manual.
+
+![Synthetic local run at sprint approval](docs/brainstorm.png)
+
+At any of the first five gates, replace the current document with `./shipfactory revise RUN_ID GATE < edited.md` using the printed lowercase gate name. The engine saves the previous version and stays at the gate. Keep revisions within 1,800 characters to fit role handoffs. Shorten longer generated plans before approval. Revisions cost zero model calls. Use cancel to abandon a plan.
+
+To send a document back to its author, pipe the requested changes to `./shipfactory reject RUN_ID GATE`. For example, `echo "Limit the MVP to offline use" | ./shipfactory reject RUN_ID prd` archives the rejected version, reruns Product using the approved brief and your feedback, and pauses again at PRD approval. Each rejection uses one new stage allowance. Earlier approvals stay in place. The run accepts up to 50 revisions or rejections.
+
+Live roles exchange approved plan excerpts, the staged patch and test or review failures. A returned provider call records the sender, receiving role, document category and character count in events.jsonl. Read the local documents for detail. A handoff records the supplied context, without claiming that the model followed it.
+
+Planning consumes the existing stage allowances. The startup flag authorizes estimated reservations within the run budget. Actual charges depend on the provider. Scoped policies must allow handoffs for roles consuming earlier plans. The workflow shares bounded artifacts sequentially. It requires a live provider for custom ideas. The offline exercise still uses its fixed fixture.

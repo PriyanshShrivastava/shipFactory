@@ -13,10 +13,10 @@ ASSETS = Path(__file__).parent / "dashboard_assets"
 STATE_LIMIT = 8 * 1024 * 1024
 EVENT_LIMIT = 1000
 STATUSES = {"paused", "running", "waiting", *engine.TERMINAL}
-GATES = {*engine.GATES.values(), "test", "publish"}
+GATES = {*engine.GATES.values(), *engine.PLANNING.values(), "test", "publish"}
 ACTORS = {"Human", *engine.STAGES.values()}
 EVENTS = {
-    "reserved", "passed", "failed", "approved", "awaiting approval", "paused", "cancelled",
+    "revised", "reserved", "passed", "failed", "approved", "awaiting approval", "paused", "cancelled",
     "budget_stop", "fix_limit", "budget 50%", "budget 80%", "budget 100%",
     "kill switch", "actor allowance exceeded", "stage started", "stage ended", "stage error", "rejected",
 }
