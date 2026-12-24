@@ -21,7 +21,8 @@ STAGES = {
 }
 GATES = {"PRD": "prd", "ARCHITECTURE": "architecture", "PR_READY": "merge", "RELEASE": "deploy"}
 TERMINAL = {"complete", "cancelled", "budget_stop", "fix_limit"}
-COMMANDS = {"revoke", "tracker", "run", "pause", "resume", "status", "approve", "cancel"}
+PLANNING = {"BRD": "idea", "PRD": "prd", "DESIGN": "design", "ARCHITECTURE": "architecture", "SPRINT": "sprint"}
+COMMANDS = {"reject", "revise", "revoke", "tracker", "run", "pause", "resume", "status", "approve", "cancel"}
 
 
 def atomic(path, data):
@@ -93,6 +94,15 @@ def locked(folder):
         yield
 
 
+def record_transfers(state, stage):
+    sources = {"diff": "DEVELOPMENT", "failure": state.get("repair_source"), "feedback": "Human"}
+    for document, size in state.pop("delivered", {}).items():
+        source = sources.get(document, document)
+        sender = state.get("authors", {}).get(source, STAGES.get(source, source))
+        event(state, "handoff", STAGES[stage], stage)
+        state["events"][-1].update(sender=sender, document=document, characters=size)
+
+
 def advance(folder, state):
     stage = state["next"]
     cost = state["step_cost"]
@@ -131,6 +141,8 @@ def advance(folder, state):
                 save(folder, state)
             backend = live if real else offline
             body, passed = backend.respond(stage, state, folder / "project")
+            if real:
+                record_transfers(state, stage)
             cancellation.check()
     except policy.Denied:
         state["status"] = "paused"
@@ -149,6 +161,9 @@ def advance(folder, state):
     if filename in artifacts:
         artifacts[f"attempt-{state['fixes']}-{filename}"] = artifacts[filename]
     artifacts[filename] = body
+    if state.get("brainstorm"):
+        state.pop("feedback", None)
+        state.setdefault("authors", {})[stage] = actor
     event(state, "passed" if passed else "failed", STAGES[stage], stage, 0 if real else cost)
     if not real:
         state["spent"] += cost
@@ -163,6 +178,7 @@ def advance(folder, state):
             state["status"] = "fix_limit"
             event(state, "fix_limit", "Coordinator", stage)
             return
+        state["repair_source"] = stage
         state["fixes"] += 1
         state["next"] = "DEVELOPMENT"
         return
@@ -170,6 +186,8 @@ def advance(folder, state):
     index = stages.index(stage) + 1
     state["next"] = stages[index] if index < len(stages) else None
     gates = GATES.copy()
+    if state.get("brainstorm"):
+        gates.update(PLANNING)
     if real:
         gates["DEVELOPMENT"] = "test"
         if state["github"]:
@@ -199,7 +217,36 @@ def request_cancel(folder):
             return None
 
 
-def execute(folder, command, gate=None, step=False, *, actor=None, capability=None):
+def revise(state, gate, revision, *, reject=False):
+    if not state.get("brainstorm") or state["status"] != "waiting" or state["gate"] != gate:
+        raise ValueError("Revise only the current planning gate of a brainstorm run.")
+    stage = next((key for key, name in PLANNING.items() if name == gate), None)
+    if not stage or not revision or not revision.strip() or len(revision) > 1800:
+        raise ValueError("Provide 1–1800 characters for a planning gate.")
+    if providers.redact(revision) != revision or "PRIVATE KEY-----" in revision or any(
+        not char.isprintable() and char not in "\n\t" for char in revision
+    ):
+        raise ValueError("Remove credentials and control characters from the revision.")
+    artifacts = state["artifacts"]
+    name = stage + ".md"
+    if not reject and artifacts[name].strip() == revision.strip():
+        return
+    version = state.get("revision", 0) + 1
+    if version > 50:
+        raise ValueError("Run revision limit reached.")
+    artifacts[f"revision-{version}-{name}"] = artifacts[name]
+    state["revision"] = version
+    if reject:
+        state.update(feedback=revision.strip(), status="running", gate=None, next=stage)
+        del artifacts[name]
+        event(state, "rejected", "Human", stage)
+        return
+    artifacts[name] = revision.strip() + "\n"
+    state.setdefault("authors", {})[stage] = "Human"
+    event(state, "revised", "Human", stage)
+
+
+def execute(folder, command, gate=None, step=False, *, actor=None, capability=None, revision=None, test=None):
     with locked(folder):
         state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
         if command == "status":
@@ -213,6 +260,8 @@ def execute(folder, command, gate=None, step=False, *, actor=None, capability=No
             raise ValueError(f"Run already ended with {state['status']}.")
         if command == "cancel" or (folder / cancellation.REQUEST).exists():
             cancel_state(state)
+        elif command in {"revise", "reject"}:
+            revise(state, gate, revision, reject=command == "reject")
         elif command == "revoke":
             if not policy.scoped(state) or actor not in {*STAGES.values(), "*"} or capability not in policy.SCOPED:
                 raise ValueError("Revocation requires a version-2 run, registered actor and valid capability.")
@@ -229,6 +278,14 @@ def execute(folder, command, gate=None, step=False, *, actor=None, capability=No
         elif command == "approve":
             if state["status"] != "waiting" or gate != state["gate"]:
                 raise ValueError("Approval does not match the current waiting gate. Check status.")
+            if state.get("guided") and gate == "sprint":
+                state["test"] = live.test_arguments(test)
+            elif test is not None:
+                raise ValueError("Only a guided sprint approval accepts a test command.")
+            if state.get("brainstorm") and gate in PLANNING.values():
+                stage = next(key for key, name in PLANNING.items() if name == gate)
+                if len(state["artifacts"][stage + ".md"].strip()) > 1800:
+                    raise ValueError("Use revise to shorten this document to 1800 characters before approval.")
             if "provider" in state:
                 live.verify(folder / "project", state)
                 if gate == "publish":
@@ -288,6 +345,7 @@ def register(commands):
     tracker.register(commands)
     start = commands.add_parser("run", help="Run offline or dispatch a real --task")
     live.register(start)
+    start.add_argument("--brainstorm", action="store_true", help="Review ideas and plans before building")
     start.add_argument("--approve-spend", action="store_true", help="Approve scoped live run allowances")
     start.add_argument("--policy", type=Path, help="JSON capability policy and per-role cent limits")
     start.add_argument("--issue", type=int, help="Issue number, required for live runs")
@@ -303,8 +361,13 @@ def register(commands):
         if name == "revoke":
             command.add_argument("actor", choices=sorted({"*", *STAGES.values()}))
             command.add_argument("capability", choices=sorted(policy.SCOPED))
+        if name in {"revise", "reject"}:
+            command.add_argument("gate", choices=PLANNING.values(), help="Read a replacement or rejection feedback from stdin")
         if name == "approve":
-            command.add_argument("gate", choices=[*GATES.values(), "test", "publish"])
+            command.add_argument("--test", help="Trusted command for a guided sprint")
+            command.add_argument("gate", choices=sorted({*GATES.values(), *PLANNING.values(), "test", "publish"}))
+        if name == "resume":
+            command.add_argument("--interactive", action="store_true", help="Continue with prompts at each gate")
         if name in ("approve", "resume"):
             command.add_argument("--step", action="store_true")
 
@@ -323,6 +386,8 @@ def dispatch(args, parser):
                 parser.error("Provide --task for live runs.")
             if args.task is None and args.issue is None:
                 args.issue = 1
+            if getattr(args, "guided", None):
+                args.issue = uuid.uuid4().int % 1_000_000_000 + 1
             if args.issue is None or args.issue < 1 or min(args.budget_cents, args.step_cents, args.max_fixes) < 0:
                 parser.error("Use a positive issue and nonnegative limits.")
             run_id = uuid.uuid4().hex[:12]
@@ -330,6 +395,12 @@ def dispatch(args, parser):
             state = dict(id=run_id, issue=args.issue, status="running", next="INTAKE", gate=None,
                          spent=0, budget=args.budget_cents, step_cost=args.step_cents,
                          max_fixes=args.max_fixes, fixes=0, fail_once=args.fail_once, events=[], artifacts={})
+            if getattr(args, "guided", None):
+                state["guided"] = args.guided
+            if args.brainstorm:
+                if not args.task or not args.approve_spend or len(args.task) > 1800:
+                    parser.error("Use --brainstorm with a brief of 1–1800 characters and --approve-spend.")
+                state["brainstorm"] = True
             if args.policy:
                 state["policy"] = policy.load(args.policy, set(STAGES.values()))
             if policy.scoped(state) and (not args.task or not args.approve_spend):
@@ -340,6 +411,9 @@ def dispatch(args, parser):
                 live.configure(args, state)
             folder.mkdir(mode=0o700, parents=True)
             print(f"Run {run_id} in {folder}", flush=True)
+            if state.get("guided"):
+                print(f"Watch in another terminal: ./shipfactory dashboard {run_id}", flush=True)
+                event(state, "approved", "Human", "spend")
             save(folder, state)
         else:
             folder = root / args.id
@@ -351,24 +425,60 @@ def dispatch(args, parser):
                 print("Cancellation requested. Use status to confirm the run has stopped.")
                 return
         else:
+            revision = sys.stdin.read(1801) if args.command in {"revise", "reject"} else None
             state = execute(folder, args.command, getattr(args, "gate", None), getattr(args, "step", False),
-                            actor=getattr(args, "actor", None), capability=getattr(args, "capability", None))
+                            actor=getattr(args, "actor", None), capability=getattr(args, "capability", None),
+                            revision=revision, test=getattr(args, "test", None) if args.command == "approve" else None)
         while True:
             print(summary(state))
             if state["status"] != "waiting":
                 break
             gate = state["gate"]
-            print(f"Next: ./shipfactory approve {state['id']} {gate}")
+            if state.get("brainstorm") and gate in PLANNING.values():
+                stage = next(key for key, name in PLANNING.items() if name == gate)
+                print(f"Review {folder / (stage + '.md')} before approval.")
+                if gate == "sprint":
+                    print(f"Build allowance remaining: {state['budget'] - state['spent']} cents. "
+                          f"Reservation per step: {state['step_cost']} cents.")
+            if state.get("guided"):
+                print(f"Continue later: ./shipfactory resume {state['id']} --interactive")
+            else:
+                print(f"Next: ./shipfactory approve {state['id']} {gate}")
             if not getattr(args, "interactive", False):
                 break
+            if gate == "test" and state.get("guided"):
+                print(f"Inspect {folder / 'implementation.patch'} before running project code.")
+                print("Test arguments:", json.dumps(state["test"]))
+                if input("Run these tests under your account? [y/N] ").strip().lower() not in {"y", "yes"}:
+                    break
+                state = execute(folder, "approve", gate)
+                continue
             if gate in ("test", "publish"):
                 print("Inspect implementation.patch before authorizing test execution or publication.")
                 break
-            stage = next(name for name, value in GATES.items() if value == gate)
+            stage = next(name for name, value in (GATES | PLANNING).items() if value == gate)
             if gate == "merge":
                 print(state["artifacts"]["QA_REPORT.md"])
                 print(state["artifacts"]["REVIEW.md"])
             print(state["artifacts"][stage + ".md"])
+            if state.get("guided") and gate in PLANNING.values():
+                from . import guided
+                choice = guided.choose(f"Review {gate}", {
+                    "approve": "Continue to the next stage",
+                    "revise": "Replace this document with your own text",
+                    "reject": "Ask the author to revise using one stage allowance",
+                })
+                if not choice:
+                    break
+                if choice != "approve":
+                    revision = input("Replacement text: " if choice == "revise" else "Requested changes: ")
+                    state = execute(folder, choice, gate, revision=revision)
+                else:
+                    test = guided.test_command() if gate == "sprint" else None
+                    if gate == "sprint" and not test:
+                        break
+                    state = execute(folder, choice, gate, test=test)
+                continue
             if input(f"Approve {gate} checkpoint? [y/N] ").strip().lower() not in {"y", "yes"}:
                 break
             state = execute(folder, "approve", gate)
