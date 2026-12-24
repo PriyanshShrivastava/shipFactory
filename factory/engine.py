@@ -246,7 +246,7 @@ def revise(state, gate, revision, *, reject=False):
     event(state, "revised", "Human", stage)
 
 
-def execute(folder, command, gate=None, step=False, *, actor=None, capability=None, revision=None):
+def execute(folder, command, gate=None, step=False, *, actor=None, capability=None, revision=None, test=None):
     with locked(folder):
         state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
         if command == "status":
@@ -278,6 +278,10 @@ def execute(folder, command, gate=None, step=False, *, actor=None, capability=No
         elif command == "approve":
             if state["status"] != "waiting" or gate != state["gate"]:
                 raise ValueError("Approval does not match the current waiting gate. Check status.")
+            if state.get("guided") and gate == "sprint":
+                state["test"] = live.test_arguments(test)
+            elif test is not None:
+                raise ValueError("Only a guided sprint approval accepts a test command.")
             if state.get("brainstorm") and gate in PLANNING.values():
                 stage = next(key for key, name in PLANNING.items() if name == gate)
                 if len(state["artifacts"][stage + ".md"].strip()) > 1800:
@@ -360,7 +364,10 @@ def register(commands):
         if name in {"revise", "reject"}:
             command.add_argument("gate", choices=PLANNING.values(), help="Read a replacement or rejection feedback from stdin")
         if name == "approve":
+            command.add_argument("--test", help="Trusted command for a guided sprint")
             command.add_argument("gate", choices=sorted({*GATES.values(), *PLANNING.values(), "test", "publish"}))
+        if name == "resume":
+            command.add_argument("--interactive", action="store_true", help="Continue with prompts at each gate")
         if name in ("approve", "resume"):
             command.add_argument("--step", action="store_true")
 
@@ -379,6 +386,8 @@ def dispatch(args, parser):
                 parser.error("Provide --task for live runs.")
             if args.task is None and args.issue is None:
                 args.issue = 1
+            if getattr(args, "guided", None):
+                args.issue = uuid.uuid4().int % 1_000_000_000 + 1
             if args.issue is None or args.issue < 1 or min(args.budget_cents, args.step_cents, args.max_fixes) < 0:
                 parser.error("Use a positive issue and nonnegative limits.")
             run_id = uuid.uuid4().hex[:12]
@@ -386,6 +395,8 @@ def dispatch(args, parser):
             state = dict(id=run_id, issue=args.issue, status="running", next="INTAKE", gate=None,
                          spent=0, budget=args.budget_cents, step_cost=args.step_cents,
                          max_fixes=args.max_fixes, fixes=0, fail_once=args.fail_once, events=[], artifacts={})
+            if getattr(args, "guided", None):
+                state["guided"] = args.guided
             if args.brainstorm:
                 if not args.task or not args.approve_spend or len(args.task) > 1800:
                     parser.error("Use --brainstorm with a brief of 1–1800 characters and --approve-spend.")
@@ -400,6 +411,9 @@ def dispatch(args, parser):
                 live.configure(args, state)
             folder.mkdir(mode=0o700, parents=True)
             print(f"Run {run_id} in {folder}", flush=True)
+            if state.get("guided"):
+                print(f"Watch in another terminal: ./shipfactory dashboard {run_id}", flush=True)
+                event(state, "approved", "Human", "spend")
             save(folder, state)
         else:
             folder = root / args.id
@@ -414,7 +428,7 @@ def dispatch(args, parser):
             revision = sys.stdin.read(1801) if args.command in {"revise", "reject"} else None
             state = execute(folder, args.command, getattr(args, "gate", None), getattr(args, "step", False),
                             actor=getattr(args, "actor", None), capability=getattr(args, "capability", None),
-                            revision=revision)
+                            revision=revision, test=getattr(args, "test", None) if args.command == "approve" else None)
         while True:
             print(summary(state))
             if state["status"] != "waiting":
@@ -426,9 +440,19 @@ def dispatch(args, parser):
                 if gate == "sprint":
                     print(f"Build allowance remaining: {state['budget'] - state['spent']} cents. "
                           f"Reservation per step: {state['step_cost']} cents.")
-            print(f"Next: ./shipfactory approve {state['id']} {gate}")
+            if state.get("guided"):
+                print(f"Continue later: ./shipfactory resume {state['id']} --interactive")
+            else:
+                print(f"Next: ./shipfactory approve {state['id']} {gate}")
             if not getattr(args, "interactive", False):
                 break
+            if gate == "test" and state.get("guided"):
+                print(f"Inspect {folder / 'implementation.patch'} before running project code.")
+                print("Test arguments:", json.dumps(state["test"]))
+                if input("Run these tests under your account? [y/N] ").strip().lower() not in {"y", "yes"}:
+                    break
+                state = execute(folder, "approve", gate)
+                continue
             if gate in ("test", "publish"):
                 print("Inspect implementation.patch before authorizing test execution or publication.")
                 break
@@ -437,6 +461,24 @@ def dispatch(args, parser):
                 print(state["artifacts"]["QA_REPORT.md"])
                 print(state["artifacts"]["REVIEW.md"])
             print(state["artifacts"][stage + ".md"])
+            if state.get("guided") and gate in PLANNING.values():
+                from . import guided
+                choice = guided.choose(f"Review {gate}", {
+                    "approve": "Continue to the next stage",
+                    "revise": "Replace this document with your own text",
+                    "reject": "Ask the author to revise using one stage allowance",
+                })
+                if not choice:
+                    break
+                if choice != "approve":
+                    revision = input("Replacement text: " if choice == "revise" else "Requested changes: ")
+                    state = execute(folder, choice, gate, revision=revision)
+                else:
+                    test = guided.test_command() if gate == "sprint" else None
+                    if gate == "sprint" and not test:
+                        break
+                    state = execute(folder, choice, gate, test=test)
+                continue
             if input(f"Approve {gate} checkpoint? [y/N] ").strip().lower() not in {"y", "yes"}:
                 break
             state = execute(folder, "approve", gate)

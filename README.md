@@ -14,11 +14,18 @@ cd shipFactory
 ./shipfactory doctor
 ```
 
-**Start an idea** in a fresh local Git project. Replace the example issue number and brief with your own.
+Start with `./shipfactory` and choose **idea**, **review**, **continue** or **demo**. You can also start directly.
 
 ```sh
-./shipfactory run --idea "Build a length converter CLI and unittest suite" --issue 42 --test "python3 -m unittest discover"
+./shipfactory --idea "Help freelancers get invoices paid on time"
+./shipfactory --review ../my-app
 ```
+
+With **idea**, choose **brainstorm** to compare three directions, **build** to develop a specific solution or **plan** for an offline worksheet. Omit the text to enter your brief at the prompt. Guided review asks for the repository and confirmation before sharing context with your signed-in CLI.
+
+For live work, confirm the provider and estimated allowance. Review requirements, product scope, design, architecture and sprint in order. Approve, replace the document, or send feedback to the author. At sprint approval choose Python, Node or a trusted test command. Inspect the patch before agreeing to run project code. Press Enter at a decision to stop, then use **continue** with the printed run ID. Follow progress in another terminal with `./shipfactory dashboard RUN_ID`.
+
+Guided projects use a generated local tracking number and isolated branch. They need no GitHub issue. Test and review evidence stays in the run folder. Use the explicit `run` command for a GitHub draft PR, a custom provider, policy or budget.
 
 **Change an existing project** using its committed develop branch. Substitute the checkout path and its trusted test command. Use `--base main` for a main-based project.
 
@@ -26,7 +33,7 @@ cd shipFactory
 ./shipfactory run --repo ../my-app --task "Add input validation and regression tests" --issue 43 --test "python3 -m unittest discover"
 ```
 
-Follow the approval commands printed at each checkpoint. Both examples stay local apart from calls to the selected model. To publish, replace `--repo ../my-app` with `--github owner/project` and use an open issue in that repository. See [live setup and gates](#run-a-real-task).
+Follow the approval commands printed at each checkpoint. Local runs share selected context with the chosen provider. To publish, replace `--repo ../my-app` with `--github owner/project` and use an open issue in that repository. See [live setup and gates](#run-a-real-task).
 
 ### Try the offline exercise
 
