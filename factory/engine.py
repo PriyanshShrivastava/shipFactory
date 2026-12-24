@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -55,12 +56,29 @@ def summary(state):
             f"simulated {state['spent']}/{state['budget']} cents | actual 0 cents")
 
 
+def append_events(folder, events):
+    """Complete the durable checkpoint prefix under the run lock, including a torn last write."""
+    payload = b"".join((json.dumps(row) + "\n").encode() for row in events)
+    flags = os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(folder / "events.jsonl", flags, 0o600), "r+b") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Use a private regular event log.")
+        existing = stream.read(len(payload) + 1)
+        if not payload.startswith(existing):
+            raise ValueError("Event log differs from the checkpoint. Preserve both files for inspection.")
+        if len(existing) < len(payload):
+            stream.write(payload[len(existing):])
+            stream.flush()
+            os.fsync(stream.fileno())
+
+
 def export(folder, state):
     for name, body in state["artifacts"].items():
         if not re.fullmatch(r"[A-Za-z0-9_-]+\.(md|patch)", name):
             raise ValueError("Invalid artifact path.")
         atomic(folder / name, body)
-    atomic(folder / "events.jsonl", "".join(json.dumps(e) + "\n" for e in state["events"]))
+    append_events(folder, state["events"])
     atomic(folder / "STATUS.md", summary(state) + "\n")
     warnings = [e["event"] for e in state["events"] if e["event"].startswith("budget ")]
     if "provider" in state:
@@ -139,6 +157,7 @@ def advance(folder, state):
                 state["spent"] += cost
                 event(state, "reserved", actor, stage, cost)
                 save(folder, state)
+                decisions.clear()  # Later checks must never mutate an exported decision.
             backend = live if real else offline
             body, passed = backend.respond(stage, state, folder / "project")
             if real:
@@ -326,12 +345,28 @@ def execute(folder, command, gate=None, step=False, *, actor=None, capability=No
             state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
             if state["status"] != "running":
                 break
+            stage = state["next"]
+            actor = STAGES[stage]
+            previous_usage = len(state.get("usage", []))
+            event(state, "stage started", actor, stage)
+            state["events"][-1]["trigger"] = command
             try:
                 with cancellation.scope(folder):
                     advance(folder, state)
                     cancellation.check()
             except cancellation.Cancelled:
                 cancel_state(state)
+            except (ValueError, OSError, subprocess.TimeoutExpired, providers.ProviderError, KeyError, TypeError):
+                state["status"] = "paused"
+                event(state, "stage error", actor, stage)
+                save(folder, state)
+                raise
+            else:
+                event(state, "stage ended", actor, stage)
+                if len(state.get("usage", [])) > previous_usage:
+                    usage = state["usage"][-1]
+                    state["events"][-1].update(windows=usage["windows"], tokens=usage["input_tokens_estimate"])
+                command = "advance"
             if step and state["status"] == "running":
                 state["status"] = "paused"
                 event(state, "paused", "Coordinator", state["next"])

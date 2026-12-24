@@ -22,9 +22,14 @@
     <dl class="summary">
       <div><dt>Run status</dt><dd id="status">—</dd></div>
       <div><dt>Next checkpoint</dt><dd id="checkpoint">—</dd></div>
-      <div><dt>Budget</dt><dd><span id="budget">—</span><span class="meta" id="provider"></span></dd></div>
+      <div><dt>Budget</dt><dd><span id="budget">—</span><span class="meta" id="provider"></span><span class="meta" id="tokens"></span></dd></div>
       <div><dt>Repair attempts</dt><dd id="fixes">—</dd></div>
     </dl>
+    <details id="controls" hidden>
+      <summary>Run controls in your terminal</summary>
+      <p id="instruction"></p>
+      <div id="commands"></div>
+    </details>
     <div class="layout">
       <section class="stages" aria-labelledby="workflow">
         <h2 id="workflow">Workflow</h2>
@@ -35,15 +40,27 @@
           <h2 id="audit">Audit log</h2>
           <button id="export" type="button" disabled>Export JSON</button>
         </div>
+        <div class="views" role="group" aria-label="Activity view">
+          <button type="button" data-view="events" aria-pressed="true">All events</button>
+          <button type="button" data-view="handoffs" aria-pressed="false">Handoffs</button>
+          <button type="button" data-view="runs" aria-pressed="false">Executions</button>
+          <button type="button" data-view="permissions" aria-pressed="false">Permissions</button>
+        </div>
+        <details id="policy" hidden>
+          <summary>Role permissions</summary>
+          <p class="meta">Current policy for the configured run. File rules require an exact path check. Human approvals and budget limits still apply.</p>
+          <div id="roles"></div>
+        </details>
         <div class="filters">
-          <label>Search events<input type="search" id="search" placeholder="Actor, event or stage"></label>
+          <label>Search events<input type="search" id="search" placeholder="Role, document or stage"></label>
           <label>Actor<select id="actor"><option value="">All actors</option></select></label>
           <label>Event type<select id="event-type"><option value="">All events</option></select></label>
           <label>Severity<select id="severity"><option value="">All severities</option><option value="attention">Needs attention</option><option value="info">Info</option></select></label>
         </div>
         <p id="result-count">Waiting for run events.</p>
         <div class="table-wrap">
-          <table>
+          <div id="executions" hidden></div>
+          <table id="log">
             <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Actor / stage</th><th scope="col">Event</th><th scope="col">Allowance</th></tr></thead>
             <tbody id="events"></tbody>
           </table>

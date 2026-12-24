@@ -65,7 +65,7 @@ td:first-child, td:last-child { font-variant-numeric: tabular-nums; white-space:
 .meta { display: block; }
 .attention { color: var(--attention); font-weight: 700; }
 @media (max-width: 780px) {
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
   .summary { grid-template-columns: 1fr 1fr; }
   .summary > div { border: 1px solid var(--line); }
 }
@@ -74,3 +74,13 @@ td:first-child, td:last-child { font-variant-numeric: tabular-nums; white-space:
   .filters { grid-template-columns: 1fr; }
   .title-row { align-items: start; flex-direction: column; gap: .25rem; }
 }
+
+.views { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1rem 0; font-size: .88rem; }
+.views [aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
+#executions article { padding: .75rem .4rem; border-top: 1px solid var(--line); }
+#executions strong { display: block; }
+[hidden] { display: none !important; }
+
+#controls { margin-bottom: 1rem; background: var(--panel); padding: .8rem 1rem; border: 1px solid var(--line); }
+summary { cursor: pointer; font-weight: 700; }
+#commands code { display: block; overflow-wrap: anywhere; margin-block: .35rem; }

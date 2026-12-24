@@ -7,7 +7,7 @@ import re
 import stat
 import time
 
-from . import engine, preview, providers
+from . import engine, policy, preview, providers
 
 ASSETS = Path(__file__).parent / "dashboard_assets"
 STATE_LIMIT = 8 * 1024 * 1024
@@ -18,7 +18,7 @@ ACTORS = {"Human", *engine.STAGES.values()}
 EVENTS = {
     "revised", "reserved", "passed", "failed", "approved", "awaiting approval", "paused", "cancelled",
     "budget_stop", "fix_limit", "budget 50%", "budget 80%", "budget 100%",
-    "kill switch", "actor allowance exceeded",
+    "kill switch", "actor allowance exceeded", "stage started", "stage ended", "stage error", "rejected",
 }
 
 
@@ -40,6 +40,108 @@ def timestamp(value):
         return None
 
 
+DENIALS = {"permission revoked", "kill switch"}
+for layer in policy.LAYERS:
+    DENIALS.update({f"denied by {layer} policy", f"no matching {layer} allowance"})
+
+
+def permission_event(detail):
+    """Project only known policy decisions. Never relay arbitrary checkpoint text."""
+    if not isinstance(detail, str) or len(detail) > 160:
+        return None
+    prefix, separator, result = detail.partition(": ")
+    capability, revoked, target = prefix.removeprefix("permission ").partition(" revoked for ")
+    if not prefix.startswith("permission ") or capability not in policy.SCOPED:
+        return None
+    if revoked:
+        if not separator and target in {*engine.STAGES.values(), "*"}:
+            return {"event": "permission revoked", "capability": capability, "target": target}
+        return None
+    if result == "allowed":
+        return {"event": "permission allowed", "capability": capability}
+    if result in DENIALS:
+        return {"event": "permission denied", "capability": capability, "reason": result}
+    return None
+
+
+def estimated_tokens(rows):
+    if not isinstance(rows, list) or not rows or len(rows) > EVENT_LIMIT:
+        return None
+    total = 0
+    for row in rows:
+        if not isinstance(row, dict) or not option(row.get("stage"), engine.STAGES):
+            return None
+        tokens = count(row.get("input_tokens_estimate"))
+        if tokens is None:
+            return None
+        total += tokens
+    return total
+
+
+DOCUMENTS = {"BRD", "PRD", "DESIGN", "ARCHITECTURE", "SPRINT", "TEST_PLAN", "QA_REPORT",
+             "REVIEW", "RELEASE", "diff", "failure", "feedback"}
+TRIGGERS = {"run", "approve", "resume", "advance", "reject"}
+
+
+def executions(events):
+    rows = []
+    active = None
+    for event in events:
+        kind = event["event"]
+        if kind == "stage started" and event["stage"] in engine.STAGES:
+            if active:
+                active["outcome"] = "interrupted"
+            active = dict(stage=event["stage"], actor=event["actor"], started=event["timestamp"],
+                          trigger=event["trigger"], ended=None, outcome="running", allowance=0, inputs=0)
+            rows.append(active)
+        elif active and event["stage"] == active["stage"]:
+            if kind == "reserved":
+                active["allowance"] = event["allowance_cents"]
+            elif kind == "handoff":
+                active["inputs"] += 1
+            elif kind in {"passed", "failed", "budget_stop", "kill switch", "actor allowance exceeded"}:
+                active["outcome"] = kind
+            elif kind in {"stage ended", "stage error", "cancelled"}:
+                active["ended"] = event["timestamp"]
+                active["tokens"] = event.get("tokens")
+                active["windows"] = event.get("windows")
+                if kind != "stage ended":
+                    active["outcome"] = kind
+                elif active["outcome"] == "running":
+                    active["outcome"] = "blocked"
+                active = None
+    return rows
+
+
+def role_permissions(state):
+    """Use the dispatch evaluator. Never imply access to an unspecified file."""
+    config = state.get("policy")
+    if not isinstance(config, dict) or config.get("version") != 2:
+        return []
+    if len(json.dumps(config)) > 131072:
+        return []
+    roles = sorted(set(engine.STAGES.values()))
+    policy.load_scoped(config, roles)
+    rows = []
+    now = datetime.now(timezone.utc)
+    for actor in roles:
+        grants = []
+        conditional = []
+        denied = []
+        for capability in sorted(policy.SCOPED):
+            reason = policy.effective(state, actor, capability, argv=state.get("test"), now=now,
+                                      summarize_paths=capability in {"read", "edit"})
+            if reason == "path check required":
+                conditional.append(capability)
+            elif reason:
+                denied.append(capability)
+            else:
+                grants.append(capability)
+        rows.append(dict(actor=actor, grants=grants, conditional=conditional, denied=denied,
+                         cap=count(config.get("actor_cents", {}).get(actor))))
+    return rows
+
+
 def project_state(state):
     if not isinstance(state, dict) or not isinstance(state.get("events"), list):
         raise ValueError("Invalid run checkpoint.")
@@ -52,10 +154,26 @@ def project_state(state):
         detail = raw.get("event")
         if isinstance(detail, str) and detail.startswith("denied capability "):
             kind = "permission denied"
+        decision = permission_event(detail)
+        if decision:
+            kind = decision["event"]
+            decision["occurrences"] = count(raw.get("occurrences")) or 1
+        if detail == "handoff":
+            sender = option(raw.get("sender"), ACTORS)
+            document = option(raw.get("document"), DOCUMENTS)
+            size = count(raw.get("characters"))
+            if not sender or not document or not size or not option(raw.get("actor"), ACTORS):
+                continue
+            kind = "handoff"
+            decision = dict(sender=sender, document=document, characters=size)
+        elif kind == "stage started":
+            decision = {"trigger": option(raw.get("trigger"), TRIGGERS)}
+        elif kind == "stage ended":
+            decision = {"tokens": count(raw.get("tokens")), "windows": count(raw.get("windows"))}
         if not stamp or not kind:
             continue
         events.append({
-            "timestamp": stamp, "event": kind,
+            "timestamp": stamp, "event": kind, **(decision or {}),
             "stage": option(raw.get("stage"), {*engine.STAGES, *GATES}),
             "actor": option(raw.get("actor"), ACTORS),
             "provider": option(raw.get("provider"), providers.NAMES),
@@ -73,6 +191,12 @@ def project_state(state):
         "provider": option(state.get("provider", "mock"), providers.NAMES),
         "spent": count(state.get("spent")), "budget": count(state.get("budget")),
         "fixes": count(state.get("fixes")),
+        "estimated_input_tokens": estimated_tokens(state.get("usage")),
+        "executions": executions(events),
+        "permissions": role_permissions(state),
+        "timeout": count(state.get("timeout")),
+        "brainstorm": state.get("brainstorm") is True,
+        "guided": state.get("guided") in ("build", "brainstorm"),
     }
 
 
@@ -92,7 +216,9 @@ def read_state(run_id):
             payload = stream.read(STATE_LIMIT + 1)
             if len(payload) > STATE_LIMIT:
                 raise ValueError("Checkpoint exceeds limits.")
-            return project_state(json.loads(payload))
+            view = project_state(json.loads(payload))
+            view["run_id"] = run_id
+            return view
     finally:
         os.close(descriptor)
 
@@ -114,7 +240,7 @@ def dispatch(args, parser):
     def snapshot():
         try:
             view = read_state(args.id)
-        except (OSError, ValueError, RecursionError):
+        except (OSError, ValueError, RecursionError, TypeError, KeyError, AttributeError):
             view = {"error": "Run unavailable. Check its ID, directory and checkpoint."}
         return json.dumps(view).encode("utf-8")
 

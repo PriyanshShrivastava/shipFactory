@@ -119,7 +119,7 @@ def validate_rule(rule, actors):
         datetime.fromisoformat(rule["expires"][:-1] + "+00:00")
 
 
-def effective(state, actor, capability, *, path=None, argv=None, now=None):
+def effective(state, actor, capability, *, path=None, argv=None, now=None, summarize_paths=False):
     """Deny wins. Every configured layer must contribute a matching allow."""
     if any((entry["actor"] in (actor, "*") and entry["capability"] == capability)
            for entry in state.get("revoked_permissions", [])):
@@ -134,18 +134,30 @@ def effective(state, actor, capability, *, path=None, argv=None, now=None):
         return (rule["actor"] in (actor, "*") and rule["capability"] == capability
                 and all(field not in rule or (rule[field].lower() == value.lower()
                         if field == "repo" else rule[field] == value) for field, value in target.items())
-                and ("paths" not in rule or path is not None and
+                and (summarize_paths or "paths" not in rule or path is not None and
                      any(fnmatchcase(path, pattern) for pattern in rule["paths"]))
                 and ("argv" not in rule or rule["argv"] == argv)
                 and ("expires" not in rule or now < datetime.fromisoformat(rule["expires"][:-1] + "+00:00")))
 
+    needs_path = False
     for layer, rules in state["policy"]["layers"].items():
-        matching = [rule["effect"] for rule in rules if matches(rule)]
-        if "deny" in matching:
+        matching = [rule for rule in rules if matches(rule)]
+        if summarize_paths:
+            # A path can only narrow a grant. Keep checking every layer for a hard block.
+            scoped_effects = {rule["effect"] for rule in matching if "paths" in rule}
+            matching = [rule for rule in matching if "paths" not in rule]
+            if "deny" in scoped_effects:
+                needs_path = True
+            if "allow" in scoped_effects and not any(rule["effect"] == "allow" for rule in matching):
+                needs_path = True
+                if not matching:
+                    continue
+        if any(rule["effect"] == "deny" for rule in matching):
             return f"denied by {layer} policy"
-        if "allow" not in matching:
+        if not matching:
             return f"no matching {layer} allowance"
-    return None
+    return "path check required" if needs_path else None
+
 
 
 class Denied(ValueError):

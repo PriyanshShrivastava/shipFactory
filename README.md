@@ -122,6 +122,8 @@ From the run's working directory, start `./shipfactory dashboard RUN_ID` and ope
 
 ![Read-only dashboard showing an offline run at the merge approval gate](docs/run-dashboard.png)
 
+Use **Handoffs** for recorded exchanges between roles, **Executions** for individual attempts and timing, and **Permissions** for role policy and decisions. Search for a capability such as `handoff` to see recorded permission decisions. The budget panel shows estimated input tokens when usage data is available. The screenshot uses synthetic permission events.
+
 The server reads one local checkpoint and packaged assets. Browser export contains allowlisted metadata. See the [dashboard guide](docs/run-dashboard.md) for the permissions matrix, limits and browser smoke test.
 
 ## Run a real task
