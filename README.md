@@ -251,3 +251,29 @@ Only submit text you may share with the selected provider. Known environment cre
 ## Advance multiple local runs
 
 Use `./shipfactory batch RUN_ID_1 RUN_ID_2 --jobs 2` from the runs' original working directory. Each worker advances one existing run in its own checkout. Waiting and terminal runs are left alone. The command prints each run's state so you can open its evidence and act on pending approvals. Budgets, test permissions and publication gates remain per run. Resolve conflicts in a reviewed topic branch.
+
+## Brainstorm and approve a build
+
+From a trusted working directory, sign in to a supported CLI and describe your users, constraints and timeline. This example creates a local project. Use an open issue and `--github owner/repo` for draft publication.
+
+```sh
+./shipfactory run --brainstorm --idea "Suggest three small tools for freelance tutors. One weekend, Python standard library, local storage." \
+  --issue 50 --test "python3 -m unittest discover -s tests" \
+  --budget-cents 30 --step-cents 1 --timeout 180 --approve-spend
+```
+
+Read the printed BRD file. Approve the recommendation or replace it with the selected brief before approving. In the following commands replace RUN_ID with the printed ID.
+
+```sh
+echo "Build a local lesson fee calculator for tutors with Python unittest coverage." | ./shipfactory revise RUN_ID idea
+./shipfactory approve RUN_ID idea
+./shipfactory dashboard RUN_ID
+```
+
+Keep the browser open and use a second terminal in the same directory for approvals. Follow each printed command. The gates are **idea → PRD → design → architecture → sprint and remaining budget → test → publication (GitHub only) → merge → deploy**. Sprint approval starts test planning and development. Inspect the patch before authorizing test execution. Merge and deployment remain manual.
+
+![Synthetic local run at sprint approval](docs/brainstorm.png)
+
+At any of the first five gates, replace the current document with `./shipfactory revise RUN_ID GATE < edited.md` using the printed lowercase gate name. The engine saves the previous version and stays at the gate. Keep revisions within 1,800 characters to fit role handoffs. Shorten longer generated plans before approval. Revisions cost zero model calls. Use cancel to abandon a plan.
+
+Planning consumes the existing stage allowances. The startup flag authorizes estimated reservations within the run budget. Actual charges depend on the provider. Scoped policies must allow handoffs for roles consuming earlier plans. The workflow shares bounded artifacts sequentially. It requires a live provider for custom ideas. The offline exercise still uses its fixed fixture.

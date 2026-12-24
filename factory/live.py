@@ -213,6 +213,18 @@ def test(project, state):
     return result.returncode, providers.redact(f"Exit {result.returncode}\n{result.stdout[-4000:]}")
 
 
+PLANNING_PROMPTS = {
+    "BRD": "Suggest three distinct options for the brief. Recommend one first. For each give the user, "
+           "job, alternatives, MVP, non-goals, revenue hypothesis and risks. Ask only blocking questions.",
+    "PRD": "Use the approved BRD. Use its recommendation unless the human selected another option. "
+           "Give user stories, success measures, acceptance tests and exclusions.",
+    "DESIGN": "Describe the primary journey, wireframes, accessibility, empty states and errors.",
+    "ARCHITECTURE": "Specify components, data model, API contracts, trust boundaries and permissions.",
+    "SPRINT": "Order the smallest testable release by dependency. Include acceptance checks, "
+              "estimated token use and uncertainties. Keep work inside the approved scope.",
+}
+
+
 def prompt_for(project, state, stage, evidence):
     skill = ROLES[stage]
     context = ""
@@ -230,7 +242,10 @@ def prompt_for(project, state, stage, evidence):
     instructions = (SKILLS / f"factory-{skill}/SKILL.md").read_text()
     artifacts = state["artifacts"]
     handoff = policy.permitted("handoff", required=False)
-    prior = {key: artifacts[key + ".md"][:1800] for key in INPUTS[stage]} if handoff else {}
+    inputs = INPUTS[stage]
+    if state.get("brainstorm") and stage == "SPRINT":
+        inputs = [*inputs, "DESIGN"]
+    prior = {key: artifacts[key + ".md"].strip()[:1800] for key in inputs} if handoff else {}
     if stage in {"QA_REPORT", "REVIEW", "DEVELOPMENT"} and handoff:
         if policy.scoped(state):
             names = command(project, "git", "diff", "--cached", "--name-only", "-z").split("\0")
@@ -241,6 +256,8 @@ def prompt_for(project, state, stage, evidence):
             prior["diff"] = artifacts.get("implementation.patch", "")
         prior["failure"] = artifacts.get(f"BUG-{state['fixes']}.md", "")[:2000]
     schema = "Return concise Markdown for this stage only."
+    if state.get("brainstorm") and stage in PLANNING_PROMPTS:
+        schema += " " + PLANNING_PROMPTS[stage] + " Keep this document within 1800 characters."
     if stage == "DEVELOPMENT":
         schema = ('Return only JSON {"files":{"new/path":"complete new UTF-8 contents",'
                   '"existing/path":{"old":"unique exact block","new":"replacement"}}}. '
@@ -267,6 +284,8 @@ def preflight(state, stage):
         return
     if stage == "PR_READY":
         return
+    if state.get("brainstorm") and INPUTS[stage]:
+        policy.permitted("handoff")
     authorize_provider(state)
     if stage == "QA_REPORT":
         policy.permitted("test", argv=state["test"])
@@ -315,6 +334,9 @@ def respond(stage, state, project):
     authorize_provider(state)
     answer = providers.generate(state["provider"], prompt, model=state.get("selected_model", state["model"]), timeout=state["timeout"],
                                 attempt_cents=state["step_cost"], budget_cents=state["step_cost"])
+    if state.get("brainstorm") and stage in PLANNING_PROMPTS:
+        if "PRIVATE KEY-----" in answer or any(not c.isprintable() and c not in "\n\t\r" for c in answer):
+            raise ValueError("Unsafe planning response.")
     if stage in {"DEVELOPMENT", "QA_REPORT", "REVIEW"}:
         answer = re.sub(r"^```(?:json)?\s*|\s*```$", "", answer.strip())
     if stage == "DEVELOPMENT":
