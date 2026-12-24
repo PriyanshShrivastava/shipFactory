@@ -441,7 +441,9 @@ def dispatch(args, parser):
                 if not args.task or not args.approve_spend or len(args.task) > 1800:
                     parser.error("Use --brainstorm with a brief of 1–1800 characters and --approve-spend.")
                 state["brainstorm"] = True
-            if args.policy:
+            if getattr(args, "guided_policy", None):
+                state["policy"] = args.guided_policy
+            elif args.policy:
                 state["policy"] = policy.load(args.policy, set(STAGES.values()))
             if policy.scoped(state) and (not args.task or not args.approve_spend):
                 parser.error("Version-2 policies require a live task and explicit --approve-spend.")
