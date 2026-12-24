@@ -200,6 +200,7 @@ def project_state(state):
         "permissions": role_permissions(state),
         "timeout": count(state.get("timeout")),
         "brainstorm": state.get("brainstorm") is True,
+        "guided": state.get("guided") in ("build", "brainstorm"),
     }
 
 

@@ -118,6 +118,8 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(retry["ended"], STAMP)
         self.assertIsNone(retry["trigger"])
         self.assertEqual(view["timeout"], 123)
+        self.assertFalse(view["guided"])
+        self.assertTrue(dashboard.project_state(dict(events=[], status="waiting", guided="build"))["guided"])
 
     def test_policy_summary_is_role_specific_and_omits_scope_values(self):
         config = {"version": 2, "layers": {"agent": [

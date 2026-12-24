@@ -56,7 +56,9 @@ function showControls(view) {
   const id = view.run_id;
   const actions = [];
   if (/^[a-f0-9]{12}$/.test(id) && ["running", "paused", "waiting"].includes(view.status)) {
-    if (view.status === "waiting" && Object.hasOwn(checkpoints, view.gate)) {
+    if (view.guided && view.status !== "running") {
+      actions.push("resume " + id + " --interactive");
+    } else if (view.status === "waiting" && Object.hasOwn(checkpoints, view.gate)) {
       actions.push("approve " + id + " " + view.gate);
       if (view.brainstorm && ["idea", "prd", "design", "architecture", "sprint"].includes(view.gate)) {
         actions.push("revise " + id + " " + view.gate + " < edited.md",
