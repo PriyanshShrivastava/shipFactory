@@ -84,3 +84,8 @@ td:first-child, td:last-child { font-variant-numeric: tabular-nums; white-space:
 #controls { margin-bottom: 1rem; background: var(--panel); padding: .8rem 1rem; border: 1px solid var(--line); }
 summary { cursor: pointer; font-weight: 700; }
 #commands code { display: block; overflow-wrap: anywhere; margin-block: .35rem; }
+
+#requests { background: var(--panel); border: 1px solid var(--line); padding: 1rem; margin-bottom: 1rem; }
+#request-buttons { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+#request-buttons select { width: auto; max-width: 100%; margin: 0; }
+#request-status:empty { display: none; }

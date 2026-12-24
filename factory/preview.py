@@ -42,8 +42,37 @@ def snapshot(directory):
 
 
 @contextmanager
-def serve(files, port, *, snapshot=None):
+def serve(files, port, *, snapshot=None, submit=None):
     class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            if submit is None:
+                self.send_error(501)
+                return
+            address, port = self.server.server_address
+            host = f"{address}:{port}"
+            if (self.path != "/action" or self.headers.get("Host") != host
+                    or self.headers.get("Origin") != f"http://{host}"
+                    or self.headers.get("Content-Type") != "application/json"
+                    or self.headers.get("X-ShipFactory") != "dashboard"
+                    or "Transfer-Encoding" in self.headers):
+                self.send_error(403)
+                return
+            length = self.headers.get("Content-Length", "")
+            if not re.fullmatch(r"[0-9]{1,4}", length) or not 1 <= int(length) <= 1024:
+                self.send_error(413)
+                return
+            try:
+                payload = self.rfile.read(int(length))
+                if len(payload) != int(length) or not submit(json.loads(payload)):
+                    self.send_error(409)
+                    return
+            except (ValueError, TypeError, KeyError, OSError, RecursionError, AttributeError):
+                self.send_error(400)
+                return
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
         def do_GET(self):
             address, bound_port = self.server.server_address
             if self.headers.get("Host") != f"{address}:{bound_port}":

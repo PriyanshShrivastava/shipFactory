@@ -124,7 +124,9 @@ From the run's working directory, start `./shipfactory dashboard RUN_ID` and ope
 
 Use **Handoffs** for recorded exchanges between roles, **Executions** for individual attempts and timing, and **Permissions** for role policy and decisions. Search for a capability such as `handoff` to see recorded permission decisions. The budget panel shows estimated input tokens when usage data is available. The screenshot uses synthetic permission events.
 
-The server reads one local checkpoint and packaged assets. Browser export contains allowlisted metadata. See the [dashboard guide](docs/run-dashboard.md) for the permissions matrix, limits and browser smoke test.
+For local actions, start `./shipfactory dashboard RUN_ID --controls` in an interactive terminal. At a waiting checkpoint, request a planning approval or revision, cancel the run or revoke a scoped permission. Confirm the exact action in that terminal within 45 seconds. A planning approval or rejection may trigger provider calls against the existing allowance. Execution of tests, publication, merge and deployment keep their separate CLI gates. [Control walkthrough and screenshot](docs/run-dashboard.md#local-controls)
+
+The default server reads one local checkpoint and packaged assets. Browser export contains allowlisted metadata. See the [dashboard guide](docs/run-dashboard.md) for the permissions matrix, limits and browser smoke test.
 
 ## Run a real task
 

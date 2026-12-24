@@ -52,6 +52,49 @@ const checkpoints = {
   deploy: "Review RELEASE.md. This records a decision. Deploy separately."
 };
 
+async function requestAction(payload) {
+  try {
+    const response = await fetch("/action", {
+      method: "POST", headers: {"Content-Type": "application/json", "X-ShipFactory": "dashboard"},
+      body: JSON.stringify(payload), signal: AbortSignal.timeout(4000)
+    });
+    text("request-status", response.ok ? "Confirm in the dashboard terminal within 45 seconds." :
+      "Request declined. Check the latest checkpoint.");
+  } catch {
+    text("request-status", "Connection interrupted. Verify the run before retrying.");
+  }
+}
+
+function drawRequests(view) {
+  const controls = byId("request-buttons");
+  controls.replaceChildren();
+  document.querySelector(".mode").textContent = view.actions ? "Terminal confirmation" : "Read only";
+  byId("requests").hidden = !view.actions?.length && !view.action_status;
+  text("request-status", view.action_status || "");
+  if (!view.actions?.length) return;
+  function dropdown(caption, values) {
+    const select = node("select");
+    select.setAttribute("aria-label", caption);
+    select.append(...values.map(value => new Option(value, value)));
+    controls.append(select);
+    return select;
+  }
+  for (const action of view.actions) {
+    const captions = {cancel: "Cancel run", approve: "Approve " + label(view.gate),
+      reject: "Request revision", revoke: "Revoke permission"};
+    const button = node("button", captions[action]);
+    const payload = {action, version: view.version};
+    if (action === "revoke") {
+      const role = dropdown("Role to restrict", [...new Set(Object.values(view.stages))]);
+      const capability = dropdown("Capability to revoke", view.capabilities);
+      button.onclick = () => requestAction({...payload, actor: role.value, capability: capability.value});
+    } else {
+      button.onclick = () => requestAction(payload);
+    }
+    controls.append(button);
+  }
+}
+
 function showControls(view) {
   const id = view.run_id;
   const actions = [];
@@ -124,6 +167,7 @@ function drawLog() {
 function draw(view) {
   snapshot = view;
   showControls(view);
+  drawRequests(view);
   byId("export").disabled = Boolean(view.error);
   byId("policy").hidden = mode !== "permissions" || !view.permissions?.length;
   byId("roles").replaceChildren(...(view.permissions || []).map(role => {
