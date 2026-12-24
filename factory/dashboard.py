@@ -18,7 +18,7 @@ ACTORS = {"Human", *engine.STAGES.values()}
 EVENTS = {
     "reserved", "passed", "failed", "approved", "awaiting approval", "paused", "cancelled",
     "budget_stop", "fix_limit", "budget 50%", "budget 80%", "budget 100%",
-    "kill switch", "actor allowance exceeded",
+    "kill switch", "actor allowance exceeded", "stage started", "stage ended", "stage error", "rejected",
 }
 
 
@@ -78,6 +78,74 @@ def estimated_tokens(rows):
     return total
 
 
+DOCUMENTS = {"BRD", "PRD", "DESIGN", "ARCHITECTURE", "SPRINT", "TEST_PLAN", "QA_REPORT",
+             "REVIEW", "RELEASE", "diff", "failure", "feedback"}
+TRIGGERS = {"run", "approve", "resume", "advance", "reject"}
+
+
+def executions(events):
+    rows = []
+    active = None
+    for event in events:
+        kind = event["event"]
+        if kind == "stage started" and event["stage"] in engine.STAGES:
+            if active:
+                active["outcome"] = "interrupted"
+            active = dict(stage=event["stage"], actor=event["actor"], started=event["timestamp"],
+                          trigger=event["trigger"], ended=None, outcome="running", allowance=0, inputs=0)
+            rows.append(active)
+        elif active and event["stage"] == active["stage"]:
+            if kind == "reserved":
+                active["allowance"] = event["allowance_cents"]
+            elif kind == "handoff":
+                active["inputs"] += 1
+            elif kind in {"passed", "failed", "budget_stop", "kill switch", "actor allowance exceeded"}:
+                active["outcome"] = kind
+            elif kind in {"stage ended", "stage error", "cancelled"}:
+                active["ended"] = event["timestamp"]
+                active["tokens"] = event.get("tokens")
+                active["windows"] = event.get("windows")
+                if kind != "stage ended":
+                    active["outcome"] = kind
+                elif active["outcome"] == "running":
+                    active["outcome"] = "blocked"
+                active = None
+    return rows
+
+
+def role_permissions(state):
+    """Use the dispatch evaluator. Never imply access to an unspecified file."""
+    config = state.get("policy")
+    if not isinstance(config, dict) or config.get("version") != 2:
+        return []
+    if len(json.dumps(config)) > 131072:
+        return []
+    roles = sorted(set(engine.STAGES.values()))
+    policy.load_scoped(config, roles)
+    rows = []
+    now = datetime.now(timezone.utc)
+    for actor in roles:
+        grants = []
+        conditional = []
+        denied = []
+        for capability in sorted(policy.SCOPED):
+            reason = policy.effective(state, actor, capability, argv=state.get("test"), now=now)
+            if reason in {"permission revoked", "kill switch"}:
+                denied.append(capability)
+            elif capability in {"read", "edit"} and any(
+                "paths" in rule and rule["actor"] in {actor, "*"} and rule["capability"] == capability
+                for rules in config["layers"].values() for rule in rules
+            ):
+                conditional.append(capability)
+            elif reason:
+                denied.append(capability)
+            else:
+                grants.append(capability)
+        rows.append(dict(actor=actor, grants=grants, conditional=conditional, denied=denied,
+                         cap=count(config.get("actor_cents", {}).get(actor))))
+    return rows
+
+
 def project_state(state):
     if not isinstance(state, dict) or not isinstance(state.get("events"), list):
         raise ValueError("Invalid run checkpoint.")
@@ -94,6 +162,18 @@ def project_state(state):
         if decision:
             kind = decision["event"]
             decision["occurrences"] = count(raw.get("occurrences")) or 1
+        if detail == "handoff":
+            sender = option(raw.get("sender"), ACTORS)
+            document = option(raw.get("document"), DOCUMENTS)
+            size = count(raw.get("characters"))
+            if not sender or not document or not size or not option(raw.get("actor"), ACTORS):
+                continue
+            kind = "handoff"
+            decision = dict(sender=sender, document=document, characters=size)
+        elif kind == "stage started":
+            decision = {"trigger": option(raw.get("trigger"), TRIGGERS)}
+        elif kind == "stage ended":
+            decision = {"tokens": count(raw.get("tokens")), "windows": count(raw.get("windows"))}
         if not stamp or not kind:
             continue
         events.append({
@@ -116,6 +196,9 @@ def project_state(state):
         "spent": count(state.get("spent")), "budget": count(state.get("budget")),
         "fixes": count(state.get("fixes")),
         "estimated_input_tokens": estimated_tokens(state.get("usage")),
+        "executions": executions(events),
+        "permissions": role_permissions(state),
+        "timeout": count(state.get("timeout")),
     }
 
 
@@ -157,7 +240,7 @@ def dispatch(args, parser):
     def snapshot():
         try:
             view = read_state(args.id)
-        except (OSError, ValueError, RecursionError):
+        except (OSError, ValueError, RecursionError, TypeError, KeyError, AttributeError):
             view = {"error": "Run unavailable. Check its ID, directory and checkpoint."}
         return json.dumps(view).encode("utf-8")
 

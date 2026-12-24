@@ -10,15 +10,42 @@ const node = (tag, value = "", cls = "") => {
 };
 const label = (value) => value ? value.toLowerCase().replaceAll("_", " ") : "—";
 const cents = (value) => value === null ? "—" : `${value}¢`;
-const attention = (event) => ["failed", "budget_stop", "fix_limit", "kill switch",
+const attention = (event) => ["failed", "stage error", "rejected", "budget_stop", "fix_limit", "kill switch",
   "actor allowance exceeded", "permission denied", "permission revoked", "awaiting approval"].includes(event.event);
 const stageNames = {INTAKE: "Intake", BRD: "Requirements", PRD: "Product scope", DESIGN: "Design",
   ARCHITECTURE: "Architecture", SPRINT: "Sprint plan", TEST_PLAN: "Test plan",
   DEVELOPMENT: "Implementation", QA_REPORT: "QA", REVIEW: "Review", PR_READY: "PR preparation",
   RELEASE: "Release", RETRO: "Retrospective"};
 let snapshot;
+let mode = "events";
+const documents = {diff: "Staged patch", failure: "Repair request", feedback: "Revision request"};
+
+function showExecutions() {
+  const rows = snapshot.executions;
+  text("result-count", rows.length ? rows.length + " recorded stage attempts" : "No recorded attempts in this window.");
+  byId("executions").replaceChildren(...[...rows].reverse().map(row => {
+    const item = node("article");
+    const duration = row.ended ? ((Date.parse(row.ended) - Date.parse(row.started)) / 1000).toFixed(2) + "s" : "—";
+    const end = row.ended ? row.ended.slice(11, 19) : "—";
+    const inputs = [row.inputs + " handoffs"];
+    if (row.windows != null) inputs.push(row.windows + " source windows");
+    if (row.tokens != null) inputs.push(row.tokens + " estimated input tokens");
+    if (snapshot.timeout) inputs.push(snapshot.timeout + "s provider timeout");
+    item.append(node("strong", row.actor + " · " + stageNames[row.stage] + " · " + label(row.outcome)),
+      node("span", row.started.slice(0, 10) + " " + row.started.slice(11, 19) + " – " + end +
+        " UTC · " + duration + " · " + label(row.trigger) + " · " + cents(row.allowance), "meta"),
+      node("span", inputs.join(" · "), "meta"));
+    return item;
+  }));
+}
+
 
 function eventLabel(event) {
+  if (event.event === "handoff") {
+    const title = documents[event.document] || stageNames[event.document];
+    return event.sender + " → " + event.actor + " · " + title + " (" + event.document + ") · " +
+      event.characters + " chars delivered";
+  }
   if (!event.capability) return label(event.event);
   const parts = [label(event.event), label(event.capability)];
   if (event.reason) parts.push(event.reason);
@@ -30,14 +57,19 @@ function eventLabel(event) {
 function drawLog() {
   if (!snapshot || snapshot.error) {
     byId("events").replaceChildren();
+    byId("executions").replaceChildren();
     text("result-count", "No run events are available.");
     return;
   }
+  if (mode === "runs") return showExecutions();
   const query = byId("search").value.trim().toLowerCase();
   const actor = byId("actor").value;
   const kind = byId("event-type").value;
   const severity = byId("severity").value;
-  const rows = snapshot.events.filter(event => (!actor || event.actor === actor)
+  const rows = snapshot.events.filter(event =>
+    (mode !== "handoffs" || event.event === "handoff")
+    && (mode !== "permissions" || event.event.startsWith("permission "))
+    && (!actor || event.actor === actor || event.sender === actor)
     && (!kind || event.event === kind)
     && (!severity || (severity === "attention") === attention(event))
     && [event.actor, event.stage, stageNames[event.stage], eventLabel(event)].join(" ").toLowerCase().includes(query));
@@ -57,6 +89,16 @@ function drawLog() {
 function draw(view) {
   snapshot = view;
   byId("export").disabled = Boolean(view.error);
+  byId("policy").hidden = mode !== "permissions" || !view.permissions?.length;
+  byId("roles").replaceChildren(...(view.permissions || []).map(role => {
+    const item = node("p");
+    const cap = role.cap == null ? "run budget" : cents(role.cap) + " role cap";
+    item.append(node("strong", role.actor + " · " + cap),
+      node("span", "Allowed · " + (role.grants.join(", ") || "none"), "meta"),
+      node("span", "Denied · " + (role.denied.join(", ") || "none"), "meta"));
+    if (role.conditional.length) item.append(node("span", "Check path · " + role.conditional.join(", "), "meta"));
+    return item;
+  }));
   if (view.error) {
     text("live", view.error);
     for (const id of ["status", "checkpoint", "budget", "fixes"]) text(id, "—");
@@ -76,7 +118,7 @@ function draw(view) {
   text("tokens", view.estimated_input_tokens == null ? "" :
     view.estimated_input_tokens.toLocaleString() + " estimated input tokens");
   const latest = new Map();
-  const tracked = {reserved: "Running", passed: "Done", failed: "Failed", "awaiting approval": "Waiting"};
+  const tracked = {"stage started": "Running", "stage error": "Failed", reserved: "Running", passed: "Done", failed: "Failed", "awaiting approval": "Waiting"};
   for (const event of view.events) {
     if (Object.hasOwn(tracked, event.event)) latest.set(event.stage, tracked[event.event]);
     if (event.event === "approved") {
@@ -121,6 +163,18 @@ async function refresh() {
   }
 }
 
+for (const button of document.querySelectorAll("[data-view]")) {
+  button.addEventListener("click", () => {
+    mode = button.dataset.view;
+    for (const other of document.querySelectorAll("[data-view]")) other.setAttribute("aria-pressed", String(other === button));
+    for (const id of ["search", "actor", "event-type", "severity"]) byId(id).value = "";
+    document.querySelector(".filters").hidden = mode === "runs";
+    byId("log").hidden = mode === "runs";
+    byId("policy").hidden = mode !== "permissions" || !snapshot?.permissions?.length;
+    byId("executions").hidden = mode !== "runs";
+    drawLog();
+  });
+}
 for (const id of ["search", "actor", "event-type", "severity"]) byId(id).addEventListener("input", drawLog);
 const root = document.documentElement;
 root.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";

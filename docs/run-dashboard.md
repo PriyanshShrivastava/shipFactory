@@ -21,7 +21,13 @@ The server caps the checkpoint at 8 MiB and shows at most the latest 1,000 event
 
 Search the audit log by capability, decision or role. For example, search for `handoff` or choose **permission denied** under Event type. The browser and JSON export include recognized allows, denials, revocations, policy reasons, target roles and occurrence counts. A repeated decision may cover several files. Paths, arguments and policy text stay out of the view. The budget panel totals estimated input tokens for up to 1,000 complete usage rows. Missing or malformed usage leaves the estimate blank.
 
-Stage states come from recorded checkpoint events. The dashboard does not infer missing start times, tool calls, handoffs or effective permissions. The current audit view is a snapshot. Append-only telemetry, complete agent activity, and scoped approvals and revocation remain in #45.
+## Follow a run
+
+- **Handoffs** shows the sender, recipient, document category and character count for recorded deliveries. Search by either role. A returned provider call confirms that the document was supplied. Raw prompts and document bodies stay private. Runs that predate handoff instrumentation have no historical deliveries to display.
+- **Executions** lists each recorded stage attempt, trigger, UTC start and close times, duration, outcome and reserved allowance. Model stages show estimated input tokens and source window counts when available. A reservation can precede a failed call. Hard process exits can leave a missing close time.
+- **Permissions** shows the recorded decisions. Expand Role permissions for version-2 runs to inspect grants and denials for the current configuration, including the configured test arguments and revocations. File-specific scopes require an exact path at operation time. The dashboard uses its own process environment for the kill switch. Inspect the local policy for exact paths and expiry. Use the CLI to change run state.
+
+The engine appends checkpoint events to events.jsonl under the run lock. It restores missing records from the checkpoint, completes a partial trailing write and refuses a mismatched prefix or linked file. Keep the checkpoint and event log private. The browser uses a bounded view of the checkpoint. Use the local event log for earlier records.
 
 ## Reproduce the browser evidence
 

@@ -152,3 +152,22 @@ class OfflineRun(unittest.TestCase):
             if path.is_file():
                 self.assertNotIn(secret, path.read_text())
                 self.assertNotIn("hidden", path.read_text())
+
+    def test_append_only_audit_recovery_and_symlink_refusal(self):
+        self.start("--step")
+        log = self.folder / "events.jsonl"
+        before = log.read_bytes()
+        inode = log.stat().st_ino
+        self.cli("resume", self.run_id)
+        complete = log.read_bytes()
+        self.assertEqual(inode, log.stat().st_ino)
+        self.assertTrue(complete.startswith(before))
+        self.assertGreater(len(complete), len(before))
+        log.write_bytes(complete[:-4])
+        self.cli("status", self.run_id)
+        self.assertEqual(log.read_bytes(), complete)
+        outside = self.root / "other"
+        log.rename(outside)
+        log.symlink_to(outside)
+        self.cli("status", self.run_id, code=2)
+        self.assertEqual(outside.read_bytes(), complete)

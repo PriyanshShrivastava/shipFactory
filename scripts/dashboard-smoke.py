@@ -22,6 +22,8 @@ with TemporaryDirectory() as tmp, sync_playwright() as playwright:
     checkpoint = Path(tmp) / ".factory/runs" / run_id / "state.json"
     state = json.loads(checkpoint.read_text())
     # Inject synthetic policy results into the disposable checkpoint for display checks.
+    state["events"].append(dict(state["events"][-1], actor="Reviewer", stage="REVIEW",
+                                event="handoff", sender="QA", document="QA_REPORT", characters=172))
     for outcome in ("permission handoff: allowed", "permission read: denied by repository policy"):
         state["events"].append(dict(state["events"][-1], actor="Reviewer", stage="REVIEW",
                                     event=outcome, occurrences=2, path="private-fixture"))
@@ -38,6 +40,14 @@ with TemporaryDirectory() as tmp, sync_playwright() as playwright:
             page.goto(url)
             expect(page.locator("#checkpoint")).to_have_text("Approve merge")
             expect(page.locator("#fixes")).to_have_text("1")
+            page.get_by_role("button", name="Executions").click()
+            expect(page.locator("#executions article").first).to_contain_text("PR preparation")
+            page.get_by_role("button", name="Handoffs").click()
+            expect(page.locator("#events tr")).to_have_count(1)
+            expect(page.locator("#events")).to_contain_text("QA → Reviewer")
+            page.get_by_role("button", name="Permissions").click()
+            expect(page.locator("#events tr")).to_have_count(2)
+            page.get_by_role("button", name="All events").click()
             page.get_by_label("Search events").fill("repository policy")
             expect(page.locator("#events tr")).to_have_count(1)
             expect(page.locator("#events")).to_contain_text("permission denied · read")

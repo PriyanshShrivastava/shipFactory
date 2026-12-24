@@ -74,3 +74,9 @@ td:first-child, td:last-child { font-variant-numeric: tabular-nums; white-space:
   .filters { grid-template-columns: 1fr; }
   .title-row { align-items: start; flex-direction: column; gap: .25rem; }
 }
+
+.views { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1rem 0; font-size: .88rem; }
+.views [aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
+#executions article { padding: .75rem .4rem; border-top: 1px solid var(--line); }
+#executions strong { display: block; }
+[hidden] { display: none !important; }

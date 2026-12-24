@@ -94,3 +94,41 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn("private-fixture", json.dumps(view))
         for bad in [None, [], "private-fixture", [{}], [dict(stage="PRD", input_tokens_estimate=-1)]]:
             self.assertIsNone(dashboard.estimated_tokens(bad))
+
+    def test_handoffs_and_attempts_are_bounded_and_private(self):
+        def entry(kind, **fields):
+            return dict(timestamp=STAMP, event=kind, actor="Reviewer", stage="REVIEW", **fields)
+
+        events = [
+            entry("stage started", trigger="advance"), entry("reserved", allowance_cents=3),
+            entry("handoff", sender="QA", document="QA_REPORT", characters=120, text="private-fixture"),
+            entry("handoff", sender="Human", document="private-fixture", characters=120),
+            entry("handoff", sender="private-fixture", document="PRD", characters=2),
+            entry("failed"), entry("stage ended", tokens=100, windows=2),
+            entry("stage started", trigger="private-fixture"), entry("stage error"),
+        ]
+        view = dashboard.project_state(dict(events=events, status="paused", timeout=123))
+        self.assertNotIn("private-fixture", json.dumps(view))
+        first, retry = view["executions"]
+        self.assertEqual(first["inputs"], 1)
+        self.assertEqual(first["tokens"], 100)
+        self.assertEqual(first["allowance"], 3)
+        self.assertEqual(first["outcome"], "failed")
+        self.assertEqual(retry["outcome"], "stage error")
+        self.assertEqual(retry["ended"], STAMP)
+        self.assertIsNone(retry["trigger"])
+        self.assertEqual(view["timeout"], 123)
+
+    def test_policy_summary_is_role_specific_and_omits_scope_values(self):
+        config = {"version": 2, "layers": {"agent": [
+            {"actor": "Developer", "effect": "allow", "capability": "edit", "paths": ["private-fixture/*"]},
+            {"actor": "QA", "effect": "allow", "capability": "test", "argv": ["private-fixture"]},
+            {"actor": "*", "effect": "allow", "capability": "handoff"},
+        ]}}
+        view = dashboard.project_state(dict(status="paused", events=[], policy=config, test=["private-fixture"],
+                                            revoked_permissions=[dict(actor="QA", capability="handoff")]))
+        roles = {row["actor"]: row for row in view["permissions"]}
+        self.assertEqual(roles["QA"]["grants"], ["test"])
+        self.assertIn("handoff", roles["QA"]["denied"])
+        self.assertIn("edit", roles["Developer"]["conditional"])
+        self.assertNotIn("private-fixture", json.dumps(view))
