@@ -134,3 +134,25 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("handoff", roles["QA"]["denied"])
         self.assertIn("edit", roles["Developer"]["conditional"])
         self.assertNotIn("private-fixture", json.dumps(view))
+
+    def test_file_summary_checks_every_layer_before_reporting_conditional(self):
+        grant = dict(actor="Developer", capability="edit", effect="allow", paths=["private-fixture/*"])
+        system = dict(actor="*", capability="edit", effect="allow")
+        for rules, expected in [
+            ([dict(system, effect="deny")], "denied"),
+            ([system, dict(system, effect="deny")], "denied"),
+            ([], "denied"),
+            ([dict(system, actor="QA")], "denied"),
+            ([dict(system, expires="2000-01-01T00:00:00Z")], "denied"),
+            ([dict(system, provider="other")], "denied"),
+            ([system], "conditional"),
+        ]:
+            for layers in (dict(agent=[grant], system=rules), dict(system=rules, agent=[grant])):
+                with self.subTest(rules=rules, first=next(iter(layers))):
+                    state = dict(policy=dict(version=2, layers=layers), status="paused", events=[])
+                    view = dashboard.project_state(state)
+                    row = next(role for role in view["permissions"] if role["actor"] == "Developer")
+                    self.assertIn("edit", row[expected])
+                    self.assertNotIn("private-fixture", json.dumps(view))
+                    reason = dashboard.policy.effective(state, "Developer", "edit", path="private-fixture/a.py")
+                    self.assertEqual(reason is None, expected == "conditional")

@@ -129,13 +129,9 @@ def role_permissions(state):
         conditional = []
         denied = []
         for capability in sorted(policy.SCOPED):
-            reason = policy.effective(state, actor, capability, argv=state.get("test"), now=now)
-            if reason in {"permission revoked", "kill switch"}:
-                denied.append(capability)
-            elif capability in {"read", "edit"} and any(
-                "paths" in rule and rule["actor"] in {actor, "*"} and rule["capability"] == capability
-                for rules in config["layers"].values() for rule in rules
-            ):
+            reason = policy.effective(state, actor, capability, argv=state.get("test"), now=now,
+                                      summarize_paths=capability in {"read", "edit"})
+            if reason == "path check required":
                 conditional.append(capability)
             elif reason:
                 denied.append(capability)
