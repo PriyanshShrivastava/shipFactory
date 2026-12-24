@@ -22,7 +22,7 @@ STAGES = {
 GATES = {"PRD": "prd", "ARCHITECTURE": "architecture", "PR_READY": "merge", "RELEASE": "deploy"}
 TERMINAL = {"complete", "cancelled", "budget_stop", "fix_limit"}
 PLANNING = {"BRD": "idea", "PRD": "prd", "DESIGN": "design", "ARCHITECTURE": "architecture", "SPRINT": "sprint"}
-COMMANDS = {"revise", "revoke", "tracker", "run", "pause", "resume", "status", "approve", "cancel"}
+COMMANDS = {"reject", "revise", "revoke", "tracker", "run", "pause", "resume", "status", "approve", "cancel"}
 
 
 def atomic(path, data):
@@ -94,6 +94,15 @@ def locked(folder):
         yield
 
 
+def record_transfers(state, stage):
+    sources = {"diff": "DEVELOPMENT", "failure": state.get("repair_source"), "feedback": "Human"}
+    for document, size in state.pop("delivered", {}).items():
+        source = sources.get(document, document)
+        sender = state.get("authors", {}).get(source, STAGES.get(source, source))
+        event(state, "handoff", STAGES[stage], stage)
+        state["events"][-1].update(sender=sender, document=document, characters=size)
+
+
 def advance(folder, state):
     stage = state["next"]
     cost = state["step_cost"]
@@ -132,6 +141,8 @@ def advance(folder, state):
                 save(folder, state)
             backend = live if real else offline
             body, passed = backend.respond(stage, state, folder / "project")
+            if real:
+                record_transfers(state, stage)
             cancellation.check()
     except policy.Denied:
         state["status"] = "paused"
@@ -150,6 +161,9 @@ def advance(folder, state):
     if filename in artifacts:
         artifacts[f"attempt-{state['fixes']}-{filename}"] = artifacts[filename]
     artifacts[filename] = body
+    if state.get("brainstorm"):
+        state.pop("feedback", None)
+        state.setdefault("authors", {})[stage] = actor
     event(state, "passed" if passed else "failed", STAGES[stage], stage, 0 if real else cost)
     if not real:
         state["spent"] += cost
@@ -164,6 +178,7 @@ def advance(folder, state):
             state["status"] = "fix_limit"
             event(state, "fix_limit", "Coordinator", stage)
             return
+        state["repair_source"] = stage
         state["fixes"] += 1
         state["next"] = "DEVELOPMENT"
         return
@@ -202,7 +217,7 @@ def request_cancel(folder):
             return None
 
 
-def revise(state, gate, revision):
+def revise(state, gate, revision, *, reject=False):
     if not state.get("brainstorm") or state["status"] != "waiting" or state["gate"] != gate:
         raise ValueError("Revise only the current planning gate of a brainstorm run.")
     stage = next((key for key, name in PLANNING.items() if name == gate), None)
@@ -214,14 +229,20 @@ def revise(state, gate, revision):
         raise ValueError("Remove credentials and control characters from the revision.")
     artifacts = state["artifacts"]
     name = stage + ".md"
-    if artifacts[name].strip() == revision.strip():
+    if not reject and artifacts[name].strip() == revision.strip():
         return
     version = state.get("revision", 0) + 1
     if version > 50:
         raise ValueError("Run revision limit reached.")
     artifacts[f"revision-{version}-{name}"] = artifacts[name]
-    artifacts[name] = revision.strip() + "\n"
     state["revision"] = version
+    if reject:
+        state.update(feedback=revision.strip(), status="running", gate=None, next=stage)
+        del artifacts[name]
+        event(state, "rejected", "Human", stage)
+        return
+    artifacts[name] = revision.strip() + "\n"
+    state.setdefault("authors", {})[stage] = "Human"
     event(state, "revised", "Human", stage)
 
 
@@ -239,8 +260,8 @@ def execute(folder, command, gate=None, step=False, *, actor=None, capability=No
             raise ValueError(f"Run already ended with {state['status']}.")
         if command == "cancel" or (folder / cancellation.REQUEST).exists():
             cancel_state(state)
-        elif command == "revise":
-            revise(state, gate, revision)
+        elif command in {"revise", "reject"}:
+            revise(state, gate, revision, reject=command == "reject")
         elif command == "revoke":
             if not policy.scoped(state) or actor not in {*STAGES.values(), "*"} or capability not in policy.SCOPED:
                 raise ValueError("Revocation requires a version-2 run, registered actor and valid capability.")
@@ -336,8 +357,8 @@ def register(commands):
         if name == "revoke":
             command.add_argument("actor", choices=sorted({"*", *STAGES.values()}))
             command.add_argument("capability", choices=sorted(policy.SCOPED))
-        if name == "revise":
-            command.add_argument("gate", choices=PLANNING.values(), help="Replace the current plan from stdin")
+        if name in {"revise", "reject"}:
+            command.add_argument("gate", choices=PLANNING.values(), help="Read a replacement or rejection feedback from stdin")
         if name == "approve":
             command.add_argument("gate", choices=sorted({*GATES.values(), *PLANNING.values(), "test", "publish"}))
         if name in ("approve", "resume"):
@@ -390,7 +411,7 @@ def dispatch(args, parser):
                 print("Cancellation requested. Use status to confirm the run has stopped.")
                 return
         else:
-            revision = sys.stdin.read(1801) if args.command == "revise" else None
+            revision = sys.stdin.read(1801) if args.command in {"revise", "reject"} else None
             state = execute(folder, args.command, getattr(args, "gate", None), getattr(args, "step", False),
                             actor=getattr(args, "actor", None), capability=getattr(args, "capability", None),
                             revision=revision)

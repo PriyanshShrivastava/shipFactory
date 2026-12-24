@@ -225,7 +225,7 @@ PLANNING_PROMPTS = {
 }
 
 
-def prompt_for(project, state, stage, evidence):
+def prompt_for(project, state, stage, evidence, transfers=None):
     skill = ROLES[stage]
     context = ""
     if not find_spec("factory.context") and stage in {"ARCHITECTURE", "DEVELOPMENT", "REVIEW"}:
@@ -241,7 +241,7 @@ def prompt_for(project, state, stage, evidence):
         context = pack(state, stage, files(project))
     instructions = (SKILLS / f"factory-{skill}/SKILL.md").read_text()
     artifacts = state["artifacts"]
-    handoff = policy.permitted("handoff", required=False)
+    handoff = policy.permitted("handoff", required=bool(state.get("brainstorm") and INPUTS[stage]))
     inputs = INPUTS[stage]
     if state.get("brainstorm") and stage == "SPRINT":
         inputs = [*inputs, "DESIGN"]
@@ -254,8 +254,17 @@ def prompt_for(project, state, stage, evidence):
                                     "--no-color", "--", *visible) if visible else ""
         else:
             prior["diff"] = artifacts.get("implementation.patch", "")
-        prior["failure"] = artifacts.get(f"BUG-{state['fixes']}.md", "")[:2000]
+        if stage == "DEVELOPMENT":
+            prior["failure"] = artifacts.get(f"BUG-{state['fixes']}.md", "")[:2000]
+    if state.get("feedback"):
+        prior["feedback"] = state["feedback"]
+    if transfers is not None:
+        for key, value in prior.items():
+            if value:
+                transfers[key] = len(value)
     schema = "Return concise Markdown for this stage only."
+    if "feedback" in prior:
+        schema += " Revise this stage using the human feedback and the approved upstream documents."
     if state.get("brainstorm") and stage in PLANNING_PROMPTS:
         schema += " " + PLANNING_PROMPTS[stage] + " Keep this document within 1800 characters."
     if stage == "DEVELOPMENT":
@@ -327,13 +336,16 @@ def respond(stage, state, project):
         state["artifacts"]["GUARDRAILS.md"] = evidence
         if not all(passed for passed, _ in results.values()):
             return evidence, False
-    prompt = prompt_for(project, state, stage, evidence)
+    transfers = {}
+    prompt = prompt_for(project, state, stage, evidence, transfers)
     if find_spec("factory.context"):
         from .context import record
         record(state, stage, prompt)
     authorize_provider(state)
     answer = providers.generate(state["provider"], prompt, model=state.get("selected_model", state["model"]), timeout=state["timeout"],
                                 attempt_cents=state["step_cost"], budget_cents=state["step_cost"])
+    # Record only inputs to calls that actually returned. Never log prompt contents.
+    state["delivered"] = transfers
     if state.get("brainstorm") and stage in PLANNING_PROMPTS:
         if "PRIVATE KEY-----" in answer or any(not c.isprintable() and c not in "\n\t\r" for c in answer):
             raise ValueError("Unsafe planning response.")

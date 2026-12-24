@@ -276,4 +276,8 @@ Keep the browser open and use a second terminal in the same directory for approv
 
 At any of the first five gates, replace the current document with `./shipfactory revise RUN_ID GATE < edited.md` using the printed lowercase gate name. The engine saves the previous version and stays at the gate. Keep revisions within 1,800 characters to fit role handoffs. Shorten longer generated plans before approval. Revisions cost zero model calls. Use cancel to abandon a plan.
 
+To send a document back to its author, pipe the requested changes to `./shipfactory reject RUN_ID GATE`. For example, `echo "Limit the MVP to offline use" | ./shipfactory reject RUN_ID prd` archives the rejected version, reruns Product using the approved brief and your feedback, and pauses again at PRD approval. Each rejection uses one new stage allowance. Earlier approvals stay in place. The run accepts up to 50 revisions or rejections.
+
+Live roles exchange approved plan excerpts, the staged patch and test or review failures. A returned provider call records the sender, receiving role, document category and character count in events.jsonl. Read the local documents for detail. A handoff records the supplied context, without claiming that the model followed it.
+
 Planning consumes the existing stage allowances. The startup flag authorizes estimated reservations within the run budget. Actual charges depend on the provider. Scoped policies must allow handoffs for roles consuming earlier plans. The workflow shares bounded artifacts sequentially. It requires a live provider for custom ideas. The offline exercise still uses its fixed fixture.

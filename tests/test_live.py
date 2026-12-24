@@ -41,6 +41,8 @@ class Dispatch(unittest.TestCase):
                 state = engine.execute(self.folder, "approve", gate)
         self.assertEqual(state["status"], "complete")
         self.assertIn("Exit 1", attempts[-1])
+        repairs = [e for e in state["events"] if e.get("document") == "failure"]
+        self.assertEqual([(e["sender"], e["actor"]) for e in repairs], [("QA", "Developer")])
         self.assertIn("Exit 0", state["artifacts"]["QA_REPORT.md"])
         self.assertTrue((self.folder / "project/test.py").exists())
         self.assertIn("Closes #22", state["artifacts"]["PR_READY.md"])
@@ -137,7 +139,17 @@ class Dispatch(unittest.TestCase):
             self.assertEqual(state["revision"], 1)
             self.assertEqual(state["artifacts"]["revision-1-BRD.md"], "Options and recommendation")
             self.assertEqual(generate.call_count, 1)
-            for gate in ("idea", "prd", "design", "architecture", "sprint"):
+            state = engine.execute(self.folder, "approve", "idea")
+            state = engine.execute(self.folder, "reject", "prd", revision="Use integers only")
+            self.assertEqual(generate.call_count, 3)
+            self.assertEqual(state["gate"], "prd")
+            self.assertIn("Use integers only", prompts["PRD"])
+            self.assertEqual(state["artifacts"]["revision-2-PRD.md"], "Options and recommendation")
+            messages = [e for e in state["events"] if e["event"] == "handoff"]
+            self.assertEqual([e["document"] for e in messages], ["BRD", "BRD", "feedback"])
+            self.assertTrue(all(e["sender"] == "Human" for e in messages))
+            self.assertNotIn("Use integers only", json.dumps(messages))
+            for gate in ("prd", "design", "architecture", "sprint"):
                 self.assertEqual(state["gate"], gate)
                 self.assertNotIn("DEVELOPMENT", prompts)
                 state = engine.execute(self.folder, "approve", gate)
