@@ -19,6 +19,8 @@ Open the printed loopback URL. The page refreshes every three seconds, shows rec
 
 The server caps the checkpoint at 8 MiB and shows at most the latest 1,000 events. The omitted count includes events outside that window or unsupported values. It rejects symlinked run path components and non-regular files. The export excludes task text, raw artifacts, URLs, models and command output. Recorded reservations are labelled as such. Live billing stays with the provider.
 
+Search the audit log by capability, decision or role. For example, search for `handoff` or choose **permission denied** under Event type. The browser and JSON export include recognized allows, denials, revocations, policy reasons, target roles and occurrence counts. A repeated decision may cover several files. Paths, arguments and policy text stay out of the view. The budget panel totals estimated input tokens for up to 1,000 complete usage rows. Missing or malformed usage leaves the estimate blank.
+
 Stage states come from recorded checkpoint events. The dashboard does not infer missing start times, tool calls, handoffs or effective permissions. The current audit view is a snapshot. Append-only telemetry, complete agent activity, and scoped approvals and revocation remain in #45.
 
 ## Reproduce the browser evidence
@@ -31,4 +33,4 @@ python3 -m playwright install chromium --only-shell
 python3 scripts/dashboard-smoke.py --screenshot /tmp/shipfactory-dashboard.png
 ```
 
-The smoke test uses synthetic local data. It verifies filters, export, theme switching, mobile width and a checkpoint update without manual refresh.
+The smoke test uses synthetic local data. It injects two synthetic permission outcomes into a disposable offline checkpoint and verifies filters, export, theme switching, mobile width and a checkpoint update without manual refresh.

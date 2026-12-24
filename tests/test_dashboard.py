@@ -71,3 +71,26 @@ class DashboardTests(unittest.TestCase):
                     self.assertEqual(error.exception.code, code)
                     error.exception.close()
                 self.assertEqual(process.wait(timeout=5), 0)
+
+    def test_permission_projection_excludes_unrecognized_fields_and_sensitive_values(self):
+        details = [
+            "permission handoff: allowed", "permission read: denied by system policy",
+            "permission edit revoked for Developer", "permission push: permission revoked",
+            "permission read: no matching agent allowance", "permission read: allowed private-fixture",
+            "permission private-fixture: allowed", "permission read revoked for private-fixture",
+        ]
+        events = [dict(timestamp=STAMP, event=detail, actor="Human", occurrences=2,
+                       path="private-fixture") for detail in details]
+        usage = [dict(stage="PRD", input_tokens_estimate=42, model="private-fixture"),
+                 dict(stage="DESIGN", input_tokens_estimate=8)]
+        view = dashboard.project_state(dict(events=events, status="paused", usage=usage))
+        self.assertEqual(view["estimated_input_tokens"], 50)
+        self.assertEqual(view["events_omitted"], 3)
+        self.assertEqual(view["events"][0]["capability"], "handoff")
+        self.assertEqual(view["events"][1]["reason"], "denied by system policy")
+        self.assertEqual(view["events"][2]["target"], "Developer")
+        self.assertEqual(view["events"][3]["event"], "permission denied")
+        self.assertEqual(view["events"][4]["occurrences"], 2)
+        self.assertNotIn("private-fixture", json.dumps(view))
+        for bad in [None, [], "private-fixture", [{}], [dict(stage="PRD", input_tokens_estimate=-1)]]:
+            self.assertIsNone(dashboard.estimated_tokens(bad))

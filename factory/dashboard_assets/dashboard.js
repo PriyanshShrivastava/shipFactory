@@ -11,12 +11,21 @@ const node = (tag, value = "", cls = "") => {
 const label = (value) => value ? value.toLowerCase().replaceAll("_", " ") : "—";
 const cents = (value) => value === null ? "—" : `${value}¢`;
 const attention = (event) => ["failed", "budget_stop", "fix_limit", "kill switch",
-  "actor allowance exceeded", "permission denied", "awaiting approval"].includes(event.event);
+  "actor allowance exceeded", "permission denied", "permission revoked", "awaiting approval"].includes(event.event);
 const stageNames = {INTAKE: "Intake", BRD: "Requirements", PRD: "Product scope", DESIGN: "Design",
   ARCHITECTURE: "Architecture", SPRINT: "Sprint plan", TEST_PLAN: "Test plan",
   DEVELOPMENT: "Implementation", QA_REPORT: "QA", REVIEW: "Review", PR_READY: "PR preparation",
   RELEASE: "Release", RETRO: "Retrospective"};
 let snapshot;
+
+function eventLabel(event) {
+  if (!event.capability) return label(event.event);
+  const parts = [label(event.event), label(event.capability)];
+  if (event.reason) parts.push(event.reason);
+  if (event.target) parts.push(event.target === "*" ? "All roles" : event.target);
+  if (event.occurrences > 1) parts.push("×" + event.occurrences);
+  return parts.join(" · ");
+}
 
 function drawLog() {
   if (!snapshot || snapshot.error) {
@@ -31,7 +40,7 @@ function drawLog() {
   const rows = snapshot.events.filter(event => (!actor || event.actor === actor)
     && (!kind || event.event === kind)
     && (!severity || (severity === "attention") === attention(event))
-    && [event.actor, event.stage, stageNames[event.stage], event.event].join(" ").toLowerCase().includes(query));
+    && [event.actor, event.stage, stageNames[event.stage], eventLabel(event)].join(" ").toLowerCase().includes(query));
   const suffix = snapshot.events_omitted ? ` · ${snapshot.events_omitted} outside this view` : "";
   text("result-count", `${rows.length} of ${snapshot.events.length} events${suffix}`);
   byId("events").replaceChildren(...rows.reverse().map(event => {
@@ -39,7 +48,7 @@ function drawLog() {
     const actorCell = node("td", event.actor || "—");
     actorCell.append(node("span", stageNames[event.stage] || label(event.stage), "meta"));
     tr.append(node("td", event.timestamp.slice(11, 19)), actorCell,
-      node("td", label(event.event), attention(event) ? "attention" : ""),
+      node("td", eventLabel(event), attention(event) ? "attention" : ""),
       node("td", cents(event.allowance_cents)));
     return tr;
   }));
@@ -52,6 +61,7 @@ function draw(view) {
     text("live", view.error);
     for (const id of ["status", "checkpoint", "budget", "fixes"]) text(id, "—");
     text("provider", "");
+    text("tokens", "");
     byId("stages").replaceChildren();
     drawLog();
     return;
@@ -63,6 +73,8 @@ function draw(view) {
   text("budget", `${cents(view.spent)} / ${cents(view.budget)} ${qualifier}`);
   text("fixes", view.fixes ?? "—");
   text("provider", view.provider === "mock" ? "Offline fixture · 0¢ actual" : view.provider || "Provider unavailable");
+  text("tokens", view.estimated_input_tokens == null ? "" :
+    view.estimated_input_tokens.toLocaleString() + " estimated input tokens");
   const latest = new Map();
   const tracked = {reserved: "Running", passed: "Done", failed: "Failed", "awaiting approval": "Waiting"};
   for (const event of view.events) {

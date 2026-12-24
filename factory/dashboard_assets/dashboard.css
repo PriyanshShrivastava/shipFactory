@@ -65,7 +65,7 @@ td:first-child, td:last-child { font-variant-numeric: tabular-nums; white-space:
 .meta { display: block; }
 .attention { color: var(--attention); font-weight: 700; }
 @media (max-width: 780px) {
-  .layout { grid-template-columns: 1fr; }
+  .layout { grid-template-columns: minmax(0, 1fr); }
   .summary { grid-template-columns: 1fr 1fr; }
   .summary > div { border: 1px solid var(--line); }
 }

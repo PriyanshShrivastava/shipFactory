@@ -7,7 +7,7 @@ import re
 import stat
 import time
 
-from . import engine, preview, providers
+from . import engine, policy, preview, providers
 
 ASSETS = Path(__file__).parent / "dashboard_assets"
 STATE_LIMIT = 8 * 1024 * 1024
@@ -40,6 +40,44 @@ def timestamp(value):
         return None
 
 
+DENIALS = {"permission revoked", "kill switch"}
+for layer in policy.LAYERS:
+    DENIALS.update({f"denied by {layer} policy", f"no matching {layer} allowance"})
+
+
+def permission_event(detail):
+    """Project only known policy decisions. Never relay arbitrary checkpoint text."""
+    if not isinstance(detail, str) or len(detail) > 160:
+        return None
+    prefix, separator, result = detail.partition(": ")
+    capability, revoked, target = prefix.removeprefix("permission ").partition(" revoked for ")
+    if not prefix.startswith("permission ") or capability not in policy.SCOPED:
+        return None
+    if revoked:
+        if not separator and target in {*engine.STAGES.values(), "*"}:
+            return {"event": "permission revoked", "capability": capability, "target": target}
+        return None
+    if result == "allowed":
+        return {"event": "permission allowed", "capability": capability}
+    if result in DENIALS:
+        return {"event": "permission denied", "capability": capability, "reason": result}
+    return None
+
+
+def estimated_tokens(rows):
+    if not isinstance(rows, list) or not rows or len(rows) > EVENT_LIMIT:
+        return None
+    total = 0
+    for row in rows:
+        if not isinstance(row, dict) or not option(row.get("stage"), engine.STAGES):
+            return None
+        tokens = count(row.get("input_tokens_estimate"))
+        if tokens is None:
+            return None
+        total += tokens
+    return total
+
+
 def project_state(state):
     if not isinstance(state, dict) or not isinstance(state.get("events"), list):
         raise ValueError("Invalid run checkpoint.")
@@ -52,10 +90,14 @@ def project_state(state):
         detail = raw.get("event")
         if isinstance(detail, str) and detail.startswith("denied capability "):
             kind = "permission denied"
+        decision = permission_event(detail)
+        if decision:
+            kind = decision["event"]
+            decision["occurrences"] = count(raw.get("occurrences")) or 1
         if not stamp or not kind:
             continue
         events.append({
-            "timestamp": stamp, "event": kind,
+            "timestamp": stamp, "event": kind, **(decision or {}),
             "stage": option(raw.get("stage"), {*engine.STAGES, *GATES}),
             "actor": option(raw.get("actor"), ACTORS),
             "provider": option(raw.get("provider"), providers.NAMES),
@@ -73,6 +115,7 @@ def project_state(state):
         "provider": option(state.get("provider", "mock"), providers.NAMES),
         "spent": count(state.get("spent")), "budget": count(state.get("budget")),
         "fixes": count(state.get("fixes")),
+        "estimated_input_tokens": estimated_tokens(state.get("usage")),
     }
 
 
