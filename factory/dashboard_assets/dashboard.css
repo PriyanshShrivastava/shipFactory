@@ -80,3 +80,7 @@ td:first-child, td:last-child { font-variant-numeric: tabular-nums; white-space:
 #executions article { padding: .75rem .4rem; border-top: 1px solid var(--line); }
 #executions strong { display: block; }
 [hidden] { display: none !important; }
+
+#controls { margin-bottom: 1rem; background: var(--panel); padding: .8rem 1rem; border: 1px solid var(--line); }
+summary { cursor: pointer; font-weight: 700; }
+#commands code { display: block; overflow-wrap: anywhere; margin-block: .35rem; }

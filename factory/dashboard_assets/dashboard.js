@@ -40,6 +40,39 @@ function showExecutions() {
 }
 
 
+const checkpoints = {
+  idea: "Choose the product direction in BRD.md.",
+  prd: "Check scope and acceptance criteria in PRD.md.",
+  design: "Review the main journey and error states in DESIGN.md.",
+  architecture: "Review ARCHITECTURE.md for data boundaries and technical choices.",
+  sprint: "Approve the sprint plan and remaining budget before development.",
+  test: "Inspect implementation.patch before running project code on your machine.",
+  publish: "Review the patch and QA evidence before pushing the branch and opening a draft PR.",
+  merge: "Check QA_REPORT.md and REVIEW.md. This records a decision. Merge separately.",
+  deploy: "Review RELEASE.md. This records a decision. Deploy separately."
+};
+
+function showControls(view) {
+  const id = view.run_id;
+  const actions = [];
+  if (/^[a-f0-9]{12}$/.test(id) && ["running", "paused", "waiting"].includes(view.status)) {
+    if (view.status === "waiting" && Object.hasOwn(checkpoints, view.gate)) {
+      actions.push("approve " + id + " " + view.gate);
+      if (view.brainstorm && ["idea", "prd", "design", "architecture", "sprint"].includes(view.gate)) {
+        actions.push("revise " + id + " " + view.gate + " < edited.md",
+          "reject " + id + " " + view.gate + " < feedback.md");
+      }
+    } else if (view.status === "paused") {
+      actions.push("resume " + id);
+    }
+    actions.push("cancel " + id);
+  }
+  byId("controls").hidden = !actions.length;
+  const instruction = view.status === "waiting" ? checkpoints[view.gate] : "";
+  text("instruction", (instruction || "") + " Run one command in the original working directory.");
+  byId("commands").replaceChildren(...actions.map(action => node("code", "./shipfactory " + action)));
+}
+
 function eventLabel(event) {
   if (event.event === "handoff") {
     const title = documents[event.document] || stageNames[event.document];
@@ -88,6 +121,7 @@ function drawLog() {
 
 function draw(view) {
   snapshot = view;
+  showControls(view);
   byId("export").disabled = Boolean(view.error);
   byId("policy").hidden = mode !== "permissions" || !view.permissions?.length;
   byId("roles").replaceChildren(...(view.permissions || []).map(role => {

@@ -199,6 +199,7 @@ def project_state(state):
         "executions": executions(events),
         "permissions": role_permissions(state),
         "timeout": count(state.get("timeout")),
+        "brainstorm": state.get("brainstorm") is True,
     }
 
 
@@ -218,7 +219,9 @@ def read_state(run_id):
             payload = stream.read(STATE_LIMIT + 1)
             if len(payload) > STATE_LIMIT:
                 raise ValueError("Checkpoint exceeds limits.")
-            return project_state(json.loads(payload))
+            view = project_state(json.loads(payload))
+            view["run_id"] = run_id
+            return view
     finally:
         os.close(descriptor)
 

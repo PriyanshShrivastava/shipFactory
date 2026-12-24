@@ -7,7 +7,7 @@ Run from the directory that owns the run checkpoint. Copy the printed run ID, th
 ./shipfactory dashboard RUN_ID
 ```
 
-Open the printed loopback URL. The page refreshes every three seconds, shows recorded stage outcomes and the next approval, and filters events by search, actor, event type or severity. The JSON export contains the same allowlisted view as the page. Use the CLI for approvals and cancellation. A browser refresh or export does not advance the run.
+Open the printed loopback URL. The page refreshes every three seconds, shows recorded stage outcomes and the next approval, and filters events by search, actor, event type or severity. The JSON export contains the same allowlisted view as the page. Expand **Run controls in your terminal** to see the checkpoint instructions and available commands. Choose one in the original working directory. A rejection reads feedback.md and a manual revision reads edited.md. The browser never executes commands. The export includes the local run ID. A browser refresh or export does not advance the run.
 
 | Permission | Scope |
 | --- | --- |
