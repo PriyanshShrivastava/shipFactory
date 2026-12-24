@@ -67,3 +67,21 @@ else:
         self.assertEqual(state["gate"], "merge")
         self.assertIn("Exit 0", state["artifacts"]["QA_REPORT.md"])
         self.assertNotIn("Closes", state["artifacts"]["PR_READY.md"])
+
+    def test_explicit_local_settings_apply_before_provider_dispatch(self):
+        source = self.root / "rules.json"
+        grants = [dict(actor="Coordinator", capability=cap, effect="allow") for cap in ["checkout", "branch"]]
+        source.write_text(json.dumps(dict(version=2, layers=dict(run=grants))))
+        output = self.cli("--idea", "Calculator", answers="settings\nlocal\nexample\n25\n2\n45\nrules.json\nbuild\ny\n")
+        self.assertIn("Policy paused BRD", output)
+        folder, = (self.root / ".factory/runs").iterdir()
+        state = json.loads((folder / "state.json").read_text())
+        self.assertEqual((state["provider"], state["model"]), ("local", "example"))
+        self.assertEqual((state["budget"], state["step_cost"], state["timeout"]), (25, 2, 45))
+        self.assertEqual(state["spent"], 0)
+        source.unlink()
+        self.assertIn("Policy paused BRD", self.cli("resume", folder.name, answers=""))
+
+    def test_settings_do_not_implicitly_approve_spend(self):
+        self.cli("--idea", "Calculator", answers="settings\nlocal\nexample\n\n\n\n\nbrainstorm\nn\n")
+        self.assertFalse((self.root / ".factory").exists())
