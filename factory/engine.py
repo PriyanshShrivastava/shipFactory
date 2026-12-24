@@ -265,9 +265,14 @@ def revise(state, gate, revision, *, reject=False):
     event(state, "revised", "Human", stage)
 
 
-def execute(folder, command, gate=None, step=False, *, actor=None, capability=None, revision=None, test=None):
+def execute(folder, command, gate=None, step=False, *, actor=None, capability=None, revision=None,
+            test=None, expected_version=None):
     with locked(folder):
         state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+        if expected_version is not None:
+            if expected_version != len(state["events"]) or state["status"] not in {"waiting", "paused"}:
+                raise ValueError("Run changed. Refresh the checkpoint before confirming.")
+            event(state, "dashboard confirmation", "Human", state["gate"] or state["next"])
         if command == "status":
             if state["status"] not in TERMINAL and (folder / cancellation.REQUEST).exists():
                 cancel_state(state)

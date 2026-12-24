@@ -7,7 +7,7 @@ Run from the directory that owns the run checkpoint. Copy the printed run ID, th
 ./shipfactory dashboard RUN_ID
 ```
 
-Open the printed loopback URL. The page refreshes every three seconds, shows recorded stage outcomes and the next approval, and filters events by search, actor, event type or severity. The JSON export contains the same allowlisted view as the page. Expand **Run controls in your terminal** to see the checkpoint instructions and available commands. Choose one in the original working directory. A rejection reads feedback.md and a manual revision reads edited.md. The browser never executes commands. The export includes the local run ID. A browser refresh or export does not advance the run.
+Open the printed loopback URL. The page refreshes every three seconds, shows recorded stage outcomes and the next approval, and filters events by search, actor, event type or severity. The JSON export contains the same allowlisted view as the page. Expand **Run controls in your terminal** to see the checkpoint instructions and available commands. Choose one in the original working directory. A rejection reads feedback.md and a manual revision reads edited.md. The default browser view never submits actions. The export includes the local run ID. A browser refresh or export does not advance the run.
 
 | Permission | Scope |
 | --- | --- |
@@ -40,3 +40,21 @@ python3 scripts/dashboard-smoke.py --screenshot /tmp/shipfactory-dashboard.png
 ```
 
 The smoke test uses synthetic local data. It injects two synthetic permission outcomes into a disposable offline checkpoint and verifies filters, export, theme switching, mobile width and a checkpoint update without manual refresh.
+
+## Local controls
+
+Start `./shipfactory dashboard RUN_ID --controls` from the original working directory in a dedicated interactive terminal. The default command stays read-only. Control mode adds a loopback-only action endpoint for that run. It checks the origin and host, expects JSON with a dashboard header, limits the payload to 1 KiB and accepts one pending request at a time.
+
+![Local controls at the product approval gate](dashboard-controls.png)
+
+1. Read the document in the local run folder. Select the relevant action in the browser.
+2. Check the printed run ID and action. Type the exact confirmation into the dashboard terminal within 45 seconds. Press Enter to decline. A changed checkpoint requires a fresh request.
+3. For a revision, enter feedback in the terminal. A guided sprint approval also asks for a trusted test command. Keep credentials out of both. Check the audit log for the confirmation and resulting decision.
+
+| Action | Scope |
+| --- | --- |
+| Approve or request revision | Current planning gate. A revision requires a brainstorm or guided run. The engine may start subsequent roles under existing budget, timeout and permissions. |
+| Revoke | A registered role and one capability in a scoped run. No permission grants. |
+| Cancel | A waiting or paused run. Use the CLI to interrupt an active subprocess. |
+
+The server accepts no command text, feedback, provider keys or paths from the browser. Confirmed operations use the local engine and run lock. The dashboard makes no inference requests for rendering. Decisions can start work that continues past the server timeout. Keep the terminal open until the action completes. Test approval, remote publication, merge and deployment use the CLI.

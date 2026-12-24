@@ -1,4 +1,5 @@
-"""Render a bounded, read-only run snapshot on loopback."""
+"""Serve a bounded loopback dashboard with optional terminal-confirmed controls."""
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 import os
@@ -6,6 +7,7 @@ from pathlib import Path
 import re
 import stat
 import time
+import sys
 
 from . import engine, policy, preview, providers
 
@@ -16,7 +18,7 @@ STATUSES = {"paused", "running", "waiting", *engine.TERMINAL}
 GATES = {*engine.GATES.values(), *engine.PLANNING.values(), "test", "publish"}
 ACTORS = {"Human", *engine.STAGES.values()}
 EVENTS = {
-    "revised", "reserved", "passed", "failed", "approved", "awaiting approval", "paused", "cancelled",
+    "dashboard confirmation", "revised", "reserved", "passed", "failed", "approved", "awaiting approval", "paused", "cancelled",
     "budget_stop", "fix_limit", "budget 50%", "budget 80%", "budget 100%",
     "kill switch", "actor allowance exceeded", "stage started", "stage ended", "stage error", "rejected",
 }
@@ -184,7 +186,7 @@ def project_state(state):
     if reported_state is None:
         raise ValueError("Invalid run status.")
     return {
-        "status": reported_state, "gate": option(state.get("gate"), GATES),
+        "version": len(state["events"]), "status": reported_state, "gate": option(state.get("gate"), GATES),
         "next": option(state.get("next"), engine.STAGES),
         "stages": engine.STAGES, "events": events,
         "events_omitted": len(state["events"]) - len(events),
@@ -226,6 +228,7 @@ def read_state(run_id):
 def register(commands):
     parser = commands.add_parser("dashboard", help="Inspect a local run in a read-only browser dashboard")
     parser.add_argument("id")
+    parser.add_argument("--controls", action="store_true", help="Accept requests with local terminal confirmation")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--seconds", type=int, default=900)
 
@@ -237,19 +240,30 @@ def dispatch(args, parser):
         parser.error("Use macOS, Linux or WSL for the dashboard.")
     files = {f"/{name}": (ASSETS / name).read_bytes() for name in ("index.html", "dashboard.css", "dashboard.js")}
 
+    if args.controls and not sys.stdin.isatty():
+        parser.error("Dashboard controls require an interactive terminal.")
+    controls = None
+
     def snapshot():
         try:
             view = read_state(args.id)
+            if controls:
+                controls.describe(view)
         except (OSError, ValueError, RecursionError, TypeError, KeyError, AttributeError):
             view = {"error": "Run unavailable. Check its ID, directory and checkpoint."}
         return json.dumps(view).encode("utf-8")
 
     try:
-        with preview.serve(files, args.port, snapshot=snapshot) as server:
-            print(f"Dashboard http://127.0.0.1:{server.server_port}/", flush=True)
-            deadline = time.monotonic() + args.seconds
-            while time.monotonic() < deadline:
-                server.handle_request()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            if args.controls:
+                from .dashboard_actions import Controls
+                controls = Controls(args.id, read_state, pool)
+            with preview.serve(files, args.port, snapshot=snapshot,
+                               submit=controls.submit if controls else None) as server:
+                print(f"Dashboard http://127.0.0.1:{server.server_port}/", flush=True)
+                deadline = time.monotonic() + args.seconds
+                while time.monotonic() < deadline:
+                    server.handle_request()
     except KeyboardInterrupt:
         return
     except OSError:
