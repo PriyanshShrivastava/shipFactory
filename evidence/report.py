@@ -144,6 +144,12 @@ def main():
 
 {review}
 """
+    # Model calls can outlast a push or retarget. Never publish a known stale result.
+    latest = api(f"pulls/{number}")
+    if (latest["state"] != "open" or latest["head"]["sha"] != sha
+            or latest["head"]["ref"] != run["head_branch"] or latest["base"]["ref"] != pr["base"]["ref"]):
+        print("The PR changed before evidence publication.")
+        return
     if existing:
         api(f"issues/comments/{existing['id']}", {"body": body}, method="PATCH")
     else:
