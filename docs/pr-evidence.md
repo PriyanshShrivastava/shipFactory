@@ -18,6 +18,12 @@ Set the Actions repository secret `GEMINI_API_KEY` in Settings → Secrets and v
 
 Review [config.json](../evidence/config.json) before enabling. At most one advisory comment per PR is selected from the first 100 comments. Eligible same-repository patches go to Gemini. The default limits input to 16,000 patch characters and output to 800 tokens in a single request. Price depends on model and account. Use provider quotas to limit spend. Generated files, tiny changes and documentation-only patches are skipped. If the service is unavailable, use manual review. The two mandatory checks and human review rules remain independent.
 
+### Reading the advisory result
+
+The trusted reporter requests a JSON list of findings. It accepts one completed response of at most 64 KiB. Each finding names a file included in the supplied excerpts and gives a short problem and suggested fix in plain sentences. The default limit is four findings. A valid empty list means the model reported no findings in the supplied excerpts. It does not imply approval.
+
+If the response is incomplete, malformed, oversized or contains unsafe text or an unknown file, the reporter discards the entire review. The comment retains the issue, check status and artifact link with a manual review message. No retry or extra model call is made. Validation checks format and scope. Maintainers still verify each claim. Existing comments are unchanged until the normal revision refresh.
+
 ## Reproduce screenshots
 
 Run in a trusted clone with Python 3.10+ and Git. The local baseline is the first parent of HEAD. In CI this is the base of the synthetic merge. Update a baseline by reviewing and merging the intended change. Add local static examples to `pages`. Use synthetic examples without personal data or credentials.

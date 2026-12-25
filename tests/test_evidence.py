@@ -36,7 +36,7 @@ class Evidence(unittest.TestCase):
         self.assertNotIn("example-value", clean("password=example-value"))
         self.assertNotIn("user:pass", clean("https://user:pass@example.invalid/"))
         files = [{"filename": ".env", "patch": "sensitive"}, {"filename": "a.py", "patch": "public"}]
-        self.assertEqual(report.excerpts(files), "a.py\npublic")
+        self.assertEqual(report.excerpts(files), ("a.py\npublic", {"a.py"}))
         self.assertIn("GEMINI_API_KEY", report.advice([], ""))
 
     @patch.object(report, "build_opener")
@@ -44,10 +44,16 @@ class Evidence(unittest.TestCase):
         response = {"candidates": [{"content": {"parts": [{"text": "@example password=example-value"}]}}]}
         opener.return_value.open.return_value = io.BytesIO(json.dumps(response).encode())
         findings = report.advice([{"filename": "a.py", "patch": "A" * 40000, "changes": 20}], "fixture")
+        self.assertEqual(findings, report.findings.FALLBACK)
         self.assertNotIn("@example", findings)
         self.assertNotIn("example-value", findings)
         call = opener.return_value.open
         call.assert_called_once()
+        payload = json.loads(call.call_args.args[0].data)
+        options = payload["generationConfig"]
+        self.assertEqual(options["responseMimeType"], "application/json")
+        self.assertEqual(options["responseJsonSchema"]["maxItems"], CONFIG["max_findings"])
+        self.assertEqual(options["maxOutputTokens"], CONFIG["max_output_tokens"])
         self.assertLess(len(call.call_args.args[0].data), CONFIG["max_chars"] + 1000)
 
     def test_refresh_reuses_comment_without_second_model_call(self):
