@@ -38,6 +38,15 @@ class History(unittest.TestCase):
         self.cli("history", "--limit", "101", code=2)
         self.cli("history", "--run-id", "../", code=2)
 
+    def test_save_uses_run_workspace_even_when_called_from_elsewhere(self):
+        from factory import history
+
+        folder = self.root / ".factory/runs/abcdef123456"
+        folder.mkdir(parents=True)
+        history.record(folder, dict(status="waiting", events=[]))
+        self.assertTrue(self.index.is_file())
+        self.assertEqual(self.rows()[0]["run_id"], folder.name)
+
     def test_private_metadata_concurrent_writers_and_bad_cache(self):
         with ThreadPoolExecutor(2) as pool:
             ids = list(pool.map(lambda _: self.cli("run").split()[1], range(2)))

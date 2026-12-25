@@ -11,8 +11,6 @@ from . import dashboard, telemetry
 
 IDENTIFIER = re.compile("[0-9a-f]{12}")
 ROOT = Path(".factory")
-DIRECTORY = ROOT / "history"
-DATABASE = DIRECTORY / "runs.sqlite3"
 SUMMARY = ("run_id", "status", "updated", "fixes", "spent", "budget", "events_omitted")
 
 
@@ -24,25 +22,27 @@ def private(path, directory=False):
 
 
 @contextmanager
-def database():
+def database(root):
     import sqlite3
 
-    if ROOT.is_symlink() or (ROOT / "runs").is_symlink():
+    directory = root / "history"
+    path = directory / "runs.sqlite3"
+    if root.is_symlink() or (root / "runs").is_symlink():
         raise ValueError("Unsafe run root.")
-    DIRECTORY.mkdir(mode=0o700, parents=True, exist_ok=True)
-    private(DIRECTORY, directory=True)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    private(directory, directory=True)
     try:
-        os.close(os.open(DATABASE, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
     except FileExistsError:
         pass
-    private(DATABASE)
+    private(path)
     for suffix in ("-journal", "-wal", "-shm"):
         try:
-            private(Path(str(DATABASE) + suffix))
+            private(Path(str(path) + suffix))
         except FileNotFoundError:
             pass
     try:
-        with closing(sqlite3.connect(DATABASE, timeout=0.4)) as db, db:
+        with closing(sqlite3.connect(path, timeout=0.4)) as db, db:
             db.execute("PRAGMA trusted_schema=OFF")
             db.execute("PRAGMA temp_store=MEMORY")
             db.execute("BEGIN IMMEDIATE")
@@ -69,11 +69,12 @@ def index(db, run_id, view):
 
 
 def record(folder, state):
-    if folder.parent != Path.cwd() / ROOT / "runs" or not IDENTIFIER.fullmatch(folder.name):
+    root = folder.parent.parent
+    if root.name != ".factory" or folder.parent.name != "runs" or not IDENTIFIER.fullmatch(folder.name):
         return
     try:
         view = dashboard.project_state({key: state.get(key) for key in ("status", "events", "fixes", "spent", "budget")})
-        with database() as db:
+        with database(root) as db:
             index(db, folder.name, view)
     except (ImportError, ValueError, OSError, TypeError, OverflowError, RecursionError):
         print("Local history unavailable. Retry with history --rebuild.", file=sys.stderr)
@@ -140,7 +141,7 @@ def dispatch(args, parser):
     if not 1 <= args.limit <= 100 or (args.run_id is not None and not IDENTIFIER.fullmatch(args.run_id)):
         parser.error("Choose a limit of 1–100 and a 12-character run ID.")
     try:
-        with database() as db:
+        with database(ROOT) as db:
             if args.rebuild or not db.execute("SELECT 1 FROM runs LIMIT 1").fetchone():
                 rebuild(db)
             rows = list(search(db, args))
