@@ -68,7 +68,8 @@ class Controls:
         request = f"{action} {target}"
         try:
             answer = confirm(f"Run {self.run_id}. Type '{request}' within 45 seconds to confirm. "
-                             "Planning decisions can start provider calls under the run allowance.")
+                             "Planning decisions can start provider calls under the run allowance. "
+                             "Long plans share only their beginning and end with downstream roles.")
             if answer != request:
                 return "Request declined or expired."
             test = None

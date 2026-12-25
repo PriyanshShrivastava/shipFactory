@@ -234,6 +234,20 @@ PLANNING_PROMPTS = {
 }
 
 
+HANDOFF_LIMIT = 1800
+
+
+def handoff_text(document):
+    """Keep human direction and opening context, plus closing risks or questions."""
+    text = document.strip()
+    if len(text) <= HANDOFF_LIMIT:
+        return text
+    marker = "\n[… middle omitted for handoff …]\n"
+    opening = HANDOFF_LIMIT * 2 // 3
+    closing = HANDOFF_LIMIT - opening - len(marker)
+    return text[:opening] + marker + text[-closing:]
+
+
 def prompt_for(project, state, stage, evidence, transfers=None):
     skill = ROLES[stage]
     context = ""
@@ -254,7 +268,14 @@ def prompt_for(project, state, stage, evidence, transfers=None):
     inputs = INPUTS[stage]
     if state.get("brainstorm") and stage == "SPRINT":
         inputs = [*inputs, "DESIGN"]
-    prior = {key: artifacts[key + ".md"].strip()[:1800] for key in inputs} if handoff else {}
+    prior = {}
+    if handoff:
+        for key in inputs:
+            document = artifacts[key + ".md"]
+            if state.get("brainstorm") and key in PLANNING_PROMPTS:
+                prior[key] = handoff_text(document)
+            else:
+                prior[key] = document.strip()[:HANDOFF_LIMIT]
     if stage in {"QA_REPORT", "REVIEW", "DEVELOPMENT"} and handoff:
         if policy.scoped(state):
             names = command(project, "git", "diff", "--cached", "--name-only", "-z").split("\0")
@@ -279,7 +300,7 @@ def prompt_for(project, state, stage, evidence, transfers=None):
         if state.get("guided") == "build" and stage == "BRD":
             guidance = ("Develop the supplied idea directly. Define users, problem, success criteria, "
                         "constraints, risks and the smallest useful release. Ask only blocking questions.")
-        schema += " " + guidance + " Keep this document within 1800 characters."
+        schema += f" {guidance} Keep this document within {HANDOFF_LIMIT} characters."
     if stage == "DEVELOPMENT":
         schema = ('Return only JSON {"files":{"new/path":"complete new UTF-8 contents",'
                   '"existing/path":{"old":"unique exact block","new":"replacement"}}}. '
