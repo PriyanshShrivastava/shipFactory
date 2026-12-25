@@ -95,6 +95,8 @@ def save(folder, state):
     # This file is authoritative. Rebuild the other files after an interrupted export.
     atomic(folder / "state.json", json.dumps(state, indent=2) + "\n")
     export(folder, state)
+    from . import history
+    history.record(folder, state)
 
 
 class Busy(ValueError):

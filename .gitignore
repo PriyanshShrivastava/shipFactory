@@ -5,6 +5,7 @@ node_modules/
 dist/
 build/
 .factory/runs/
+.factory/history/
 *.log
 .DS_Store
 __pycache__/

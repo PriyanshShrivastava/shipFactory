@@ -122,6 +122,17 @@ Each run has a private directory at `.factory/runs/<id>/` under the directory wh
 - **Fix limit** — `--max-fixes 2` permits two repairs. Use `--fail-once --max-fixes 0` to see a failed run. Budget and fix stops return exit code 1. Start a new run to change limits.
 - **Run busy** — Another process is checkpointing. Retry after it finishes. For an unknown ID, check your directory. For a changed fixture, inspect the branch and restore the expected revision before resuming.
 
+## Search local run history
+
+```sh
+./shipfactory history
+./shipfactory history --actor QA --tool tests --outcome failure
+./shipfactory history --status waiting --limit 10 --json
+./shipfactory history --rebuild
+```
+
+Use the returned run ID with `./shipfactory dashboard RUN_ID`. The [SQLite history index](docs/local-history.md) lives under `.factory/history/` in your working directory. Python's standard `sqlite3` module handles storage. No database service or network connection is needed. Use `--rebuild` after an upgrade to include all earlier runs.
+
 ## Inspect a run
 
 From the run's working directory, start `./shipfactory dashboard RUN_ID` and open the printed loopback URL. Mission control streams local changes with Server-Sent Events. For a headless Linux VM, use [SSH port forwarding](docs/run-dashboard.md#watch-a-run-on-a-vm) to keep the dashboard private. Select any agent to inspect its latest stage and filter the telemetry log. Choose **Replay** to see fast attempts in sequence. Replay does no work and spends no tokens. The dashboard is read-only by default.
