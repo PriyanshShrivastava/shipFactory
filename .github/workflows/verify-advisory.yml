@@ -1,20 +1,19 @@
 name: Verify advisory publication
 on:
   pull_request:
-    types: [opened]
+    types: [synchronize]
     branches: [develop]
 permissions:
   contents: read
   checks: read
-  pull-requests: read
-  issues: write
+  pull-requests: write
 jobs:
   verify:
     if: github.repository_id == '1506756557' && github.actor == github.repository_owner && github.head_ref == 'fix/62-advisory-comments' && github.event.pull_request.head.repo.id == github.event.repository.id
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
-      - name: Check endpoint status with the existing permissions
+      - name: Check endpoint status with PR permissions
         env:
           GH_TOKEN: ${{ github.token }}
           NUMBER: ${{ github.event.pull_request.number }}
@@ -30,6 +29,9 @@ jobs:
               match = re.match(rb"HTTP/[0-9.]+ ([0-9]{3})", r.stdout)
               print(label, match[1].decode() if match else "transport failure", flush=True)
               if r.returncode or not match:
+                  for reason in (b"Resource not accessible by integration", b"Resource not accessible by personal access token", b"secondary rate limit", b"API rate limit exceeded", b"blocked from", b"restricted"):
+                      if reason in r.stdout:
+                          print(reason.decode())
                   raise SystemExit(1)
               return json.loads(r.stdout.replace(b"\r\n",b"\n").partition(b"\n\n")[2])
           number, head = os.environ["NUMBER"], os.environ["REVISION"]
@@ -40,6 +42,6 @@ jobs:
           check("list comments", "issues/"+number+"/comments?per_page=100")
           check("list changed files", "pulls/"+number+"/files?per_page=100")
           check("read checks", "commits/"+head+"/check-runs")
-          message = "Delivery test for #62. The Actions token successfully read the PR, changed files, comments and checks."
+          message = "Delivery test for #62. The Actions token with pull-request write access read the PR, changed files, comments and checks."
           comment = check("create evidence comment", "issues/"+number+"/comments", message)
           check("update evidence comment", "issues/comments/"+str(comment["id"]), message+" Comment creation and update also passed.", "PATCH")
