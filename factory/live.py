@@ -31,7 +31,8 @@ def signed_in_providers():
         if not shutil.which(name):
             continue
         try:
-            check = subprocess.run([name, *args], timeout=10, text=True, capture_output=True)
+            check = subprocess.run([name, *args], timeout=10, text=True, capture_output=True,
+                                   env=providers.session_environment(), stdin=subprocess.DEVNULL)
             if check.returncode:
                 continue
             if name == "codex" and "chatgpt" in (check.stdout + check.stderr).lower():

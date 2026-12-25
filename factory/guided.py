@@ -28,13 +28,15 @@ def positive_limit(label, default, maximum):
 
 
 def select_guided(run, *, manual=False):
-    saved = preferences.load()
-    ready = set(live.signed_in_providers())
+    saved = None if manual else preferences.load()
+    ready = {name for name, (variable, _) in providers.APIS.items() if os.getenv(variable, "").strip()}
+    if saved and (saved[0] in ready or saved[0] == "local"):
+        run.provider, run.model = saved
+        return True
+    ready.update(live.signed_in_providers())
     choices = {"codex": "Sign in to this CLI first", "claude": "Sign in to this CLI first"}
     for name, (variable, _) in providers.APIS.items():
         choices[name] = f"Export {variable} in your shell before starting"
-        if os.getenv(variable, "").strip():
-            ready.add(name)
     choices["local"] = "Compatible server (optional key)"
     if os.getenv("SHIPFACTORY_BASE_URL", "").strip():
         ready.add("local")
@@ -42,7 +44,7 @@ def select_guided(run, *, manual=False):
         choices[name] = "Configured API" if name in providers.APIS else "Signed-in CLI"
     choices["plan"] = "Use an offline worksheet instead"
     available = ready | {"local"}
-    if not manual and saved:
+    if saved:
         if saved[0] in available:
             run.provider, run.model = saved
             return True

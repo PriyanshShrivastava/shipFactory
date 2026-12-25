@@ -35,10 +35,12 @@ class GuidedPreferences(unittest.TestCase):
         self.assertEqual(json.loads(self.path.read_text()), dict(provider="gemini", model="example/flash:2"))
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.path.parent.stat().st_mode & 0o777, 0o700)
+        self.sessions.reset_mock()
         self.sessions.return_value = ["claude"]
         self.assertIsNone(self.start("build", "n"))
         run = self.start("build", "y")
         self.assertEqual((run.provider, run.model), ("gemini", "example/flash:2"))
+        self.sessions.assert_not_called()
 
     def test_multiple_providers_switch_and_once(self):
         os.environ["OPENAI_API_KEY"] = "second-value"
@@ -87,3 +89,16 @@ class GuidedPreferences(unittest.TestCase):
         self.assertIsNone(preferences.load())
         preferences.save("gemini", "another")
         self.assertNotIn("another", (moved / self.path.name).read_text())
+
+
+class Discovery(unittest.TestCase):
+    def test_session_probes_do_not_inherit_keys_or_terminal_input(self):
+        env = {"HOME": "/example", "GEMINI_API_KEY": "test-only-value", "OTHER_SECRET": "private"}
+        with patch.dict(os.environ, env, clear=True), patch("shutil.which", return_value=True), \
+                patch("subprocess.run") as probe:
+            probe.side_effect = [SimpleNamespace(returncode=0, stdout="ChatGPT", stderr=""),
+                                 SimpleNamespace(returncode=0, stdout='{"loggedIn":true}')]
+            self.assertEqual(list(guided.live.signed_in_providers()), ["codex", "claude"])
+            for call in probe.call_args_list:
+                self.assertEqual(call.kwargs["env"], {"HOME": "/example"})
+                self.assertIsNotNone(call.kwargs["stdin"])
