@@ -59,7 +59,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def api_call(name, prompt, model, timeout):
+def api_call(name, prompt, model, timeout, *, usage=None):
     variable, base = APIS[name]
     key = os.getenv(variable)
     if name == "local":
@@ -74,6 +74,8 @@ def api_call(name, prompt, model, timeout):
         raise ProviderError("Specify --model for the selected API.")
     headers = {"Content-Type": "application/json"}
     data = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 2048}
+    if usage is not None:
+        data["max_tokens"] = 256
     if name == "anthropic":
         endpoint = "/messages"
         headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
@@ -83,7 +85,20 @@ def api_call(name, prompt, model, timeout):
             headers["Authorization"] = f"Bearer {key}"
     request = Request(base + endpoint, data=json.dumps(data).encode(), headers=headers)
     with build_opener(NoRedirect()).open(request, timeout=timeout) as response:
-        result = json.load(response)
+        if usage is None:
+            result = json.load(response)
+        else:
+            raw = response.read(65537)
+            if len(raw) > 65536:
+                raise ProviderError("Response exceeds limit.")
+            result = json.loads(raw)
+            counts = result.get("usage", {})
+            fields = ("input_tokens", "output_tokens") if name == "anthropic" else (
+                "prompt_tokens", "completion_tokens")
+            for key, field in zip(("input", "output"), fields):
+                count = counts.get(field)
+                if type(count) is int and 0 <= count <= 1000000:
+                    usage[key] = count
     if name == "anthropic":
         return result["content"][0]["text"]
     return result["choices"][0]["message"]["content"]
