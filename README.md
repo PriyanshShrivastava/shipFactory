@@ -110,6 +110,10 @@ RUN_ID=123456789abc
 
 Use `./shipfactory pause "$RUN_ID"` between stages and `./shipfactory resume "$RUN_ID"` after a pause or interruption. Add `--step` to run, approve or resume to stop after one stage. Resume preserves pending approvals. Use `./shipfactory cancel "$RUN_ID"` to end an unfinished run and keep its evidence. If a stage is busy, the command records a cancellation request. Local provider and test processes check it at most every 200 ms and stop their subprocess group. In-flight API, routing, and publication calls keep their existing timeouts. Their results cannot start another stage once cancellation is observed. Use `status` to confirm the recorded outcome.
 
+### Local OpenTelemetry
+
+Each new run writes private `traces.otlp.jsonl`, `logs.otlp.jsonl` and `metrics.otlp.jsonl` files in `.factory/runs/<id>/`. Run `./shipfactory status RUN_ID` to regenerate them from an older checkpoint. Inspect the [OTLP file format and privacy limits](docs/local-opentelemetry.md). The built-in file exporter needs no collector, API key or extra packages. It ignores remote exporter configuration.
+
 ### Evidence and troubleshooting
 
 Each run has a private directory at `.factory/runs/<id>/` under the directory where you started. Inspect `implementation.patch`, `QA_REPORT.md`, `REVIEW.md`, `BUG-1.md` after a failure, and `events.jsonl` for decisions and costs. The Git fixture lives in `project/`. Treat `state.json` as the authoritative checkpoint. The status command regenerates reports from it, so keep personal notes elsewhere.

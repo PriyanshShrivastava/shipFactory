@@ -4,6 +4,14 @@ The read-only PR job runs the demo and checks, then captures the README and conf
 
 The summary workflow uses the default branch after the evidence run completes. It reads metadata and patches through the GitHub API. It never executes PR code or downloads untrusted artifacts. Its first comment records the tested revision and links to the workflow run. Later commits refresh the summary and its artifact link. The refreshed summary asks for manual review of the new revision. Review the latest required checks before merging.
 
+## Publishing the evidence comment
+
+The trusted workflow requests `contents: read`, `checks: read` and `pull-requests: write`. The last permission lets the Actions bot create and update a conversation comment on a pull request. The workflow uses no issue write permission, code write permission or personal access token. It never submits an approving review. It rechecks the PR revision, branch, target and open state immediately before publishing.
+
+If the summary fails, open the **Advisory summary** run and look for the named operation and HTTP status. A 403 at comment creation or update means the request was forbidden. Verify the job's effective token permissions under **Set up job**. Keep CLI debug output disabled because responses can contain private patch data. Check failures and the provider skip message separately.
+
+A change to this workflow takes effect after it reaches the default branch. For an existing open PR, rerun **PR evidence** on its current head to trigger a fresh trusted summary. Check the new advisory run's revision. A delivery already recorded for that head is skipped. The first eligible review may use the configured model budget.
+
 ## Advisory review
 
 Set the Actions repository secret `GEMINI_API_KEY` in Settings → Secrets and variables → Actions. With no key, the summary explains the skip. Set the repository variable `SHIPFACTORY_AI_REVIEW=false` to disable model requests. Fork runs receive no provider credentials. For a fork, review the proposed revision locally with `./shipfactory review /path/to/trusted/checkout`. For a private local model, pipe a sanitized diff to `./shipfactory ask --provider local --model MODEL_ID --attempt-cents 1 --budget-cents 1` with a compatible local server.
