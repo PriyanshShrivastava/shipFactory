@@ -7,7 +7,7 @@ Run from the directory that owns the run checkpoint. Copy the printed run ID, th
 ./shipfactory dashboard RUN_ID
 ```
 
-Open the printed loopback URL. The page refreshes every three seconds, shows recorded stage outcomes and the next approval, and filters events by search, actor, event type or severity. The JSON export contains the same allowlisted view as the page. Expand **Run controls in your terminal** to see the checkpoint instructions and available commands. Choose one in the original working directory. A rejection reads feedback.md and a manual revision reads edited.md. The default browser view never submits actions. The export includes the local run ID. A browser refresh or export does not advance the run.
+Open the printed loopback URL. The page streams recorded stage outcomes and the next approval. Filter events by search, actor, event type or severity. The JSON export contains the same allowlisted view as the page. Expand **Run controls in your terminal** to see the checkpoint instructions and available commands. Choose one in the original working directory. A rejection reads feedback.md and a manual revision reads edited.md. The default browser view never submits actions. The export includes the local run ID. A browser refresh or export does not advance the run.
 
 | Permission | Scope |
 | --- | --- |
@@ -20,6 +20,28 @@ Open the printed loopback URL. The page refreshes every three seconds, shows rec
 The server caps the checkpoint at 8 MiB and shows at most the latest 1,000 events. The omitted count includes events outside that window or unsupported values. It rejects symlinked run path components and non-regular files. The export excludes task text, raw artifacts, URLs, models and command output. Recorded reservations are labelled as such. Live billing stays with the provider.
 
 Search the audit log by capability, decision or role. For example, search for `handoff` or choose **permission denied** under Event type. The browser and JSON export include recognized allows, denials, revocations, policy reasons, target roles and occurrence counts. A repeated decision may cover several files. Paths, arguments and policy text stay out of the view. The budget panel totals estimated input tokens for up to 1,000 complete usage rows. Missing or malformed usage leaves the estimate blank.
+
+## Watch a run on a VM
+
+Use Python 3.10+ and Git 2.28+ on Linux, macOS or WSL. On a headless VM, start from the directory containing the run. Use a private account and local disk. This example fixes the port and sets the maximum one-hour lifetime.
+
+```sh
+./shipfactory dashboard RUN_ID --port 8765 --seconds 3600
+```
+
+On your own computer, replace user and vm-host with your SSH destination and keep this command running.
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 user@vm-host
+```
+
+Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/). Use the same port at both ends and the numeric address because the dashboard validates the Host header. If busy, change both commands and the browser URL together. Leave port 8765 closed on the VM firewall. The service binds only to IPv4 loopback. Local users on a shared host can reach that socket, so use a trusted machine. There is no public authentication layer. Use a separate interactive SSH terminal on the VM for optional `--controls` confirmations.
+
+## Live connection
+
+**Local · Live** means the browser has received a Server-Sent Events snapshot from `/events`. The server shares a checkpoint read across subscribers at most twice per second, sends changed allowlisted views and emits a heartbeat after ten seconds without changes. Reconnecting sends the current snapshot, including the bounded history. Very fast steps can finish between reads. Use Replay to inspect them.
+
+The dashboard allows four concurrent streams within a sixteen-worker limit. Other tabs can use the snapshot endpoint. **Local · 3s** means the browser has fallen back to three-second polling. Streaming clients retry after five fallback requests. A missing heartbeat for 25 seconds also triggers recovery. An unavailable checkpoint clears the map and disables downloads. All requests stay on the local origin. Closing the page releases its connection. The server lifetime still applies to open streams.
 
 ## Read the agent network
 

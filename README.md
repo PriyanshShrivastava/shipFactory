@@ -135,7 +135,7 @@ Use the returned run ID with `./shipfactory dashboard RUN_ID`. The [SQLite histo
 
 ## Inspect a run
 
-From the run's working directory, start `./shipfactory dashboard RUN_ID` and open the printed loopback URL. Mission control checks the local checkpoint every three seconds. Select any agent to inspect its latest stage and filter the telemetry log. Choose **Replay** to see fast attempts in sequence. Replay does no work and spends no tokens. The dashboard is read-only by default.
+From the run's working directory, start `./shipfactory dashboard RUN_ID` and open the printed loopback URL. Mission control streams local changes with Server-Sent Events. For a headless Linux VM, use [SSH port forwarding](docs/run-dashboard.md#watch-a-run-on-a-vm) to keep the dashboard private. Select any agent to inspect its latest stage and filter the telemetry log. Choose **Replay** to see fast attempts in sequence. Replay does no work and spends no tokens. The dashboard is read-only by default.
 
 ![Active development during a run with a local stub provider](docs/agent-network.png)
 
