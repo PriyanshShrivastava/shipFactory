@@ -17,6 +17,10 @@ class Evidence(unittest.TestCase):
         capture = (root / "evidence.yml").read_text()
         self.assertIn("ref: ${{ github.sha }}", trusted)
         self.assertNotIn("download-artifact", trusted)
+        permissions = trusted.split("permissions:\n", 1)[1].split("concurrency:", 1)[0]
+        self.assertEqual(set(permissions.splitlines()), {"  contents: read", "  checks: read", "  pull-requests: write"})
+        self.assertIn("github.event.workflow_run.head_repository.id == github.event.repository.id", trusted)
+        self.assertNotIn("pull_request_target", trusted)
         self.assertNotIn("secrets.", capture)
         self.assertIn("pr-evidence/*.png", capture)
         self.assertIn("pr-evidence/*.txt", capture)
@@ -65,7 +69,7 @@ class Evidence(unittest.TestCase):
             with patch.dict(os.environ, GITHUB_EVENT_PATH=str(path)), patch.object(
                 report, "api", side_effect=[
                     [{key: value for key, value in pr.items() if key != "changed_files"}],
-                    pr, [comment], [], {"check_runs": []}, {},
+                    pr, [comment], [], {"check_runs": []}, pr, {},
                 ]
             ) as api, patch.object(report, "advice") as advice:
                 report.main()
