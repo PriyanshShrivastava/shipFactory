@@ -40,6 +40,12 @@ class Dispatch(unittest.TestCase):
                 self.assertEqual(state["gate"], gate)
                 state = engine.execute(self.folder, "approve", gate)
         self.assertEqual(state["status"], "complete")
+        tools = [e for e in state["events"] if e["event"] == "tool finished"]
+        self.assertEqual({e["tool"] for e in tools}, {"checkout", "provider", "edit", "tests", "guardrails"})
+        self.assertEqual([e["outcome"] for e in tools if e["tool"] == "tests"], ["failure", "success"])
+        self.assertEqual(sum(e["event"] == "repair requested" for e in state["events"]), 1)
+        records = [json.loads(line) for line in (self.folder / "events.jsonl").read_text().splitlines()]
+        self.assertEqual(state["events"], records)
         self.assertIn("Exit 1", attempts[-1])
         repairs = [e for e in state["events"] if e.get("document") == "failure"]
         self.assertEqual([(e["sender"], e["actor"]) for e in repairs], [("QA", "Developer")])

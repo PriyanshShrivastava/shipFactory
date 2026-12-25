@@ -4,6 +4,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+from . import telemetry
+
 BRIEF = "Export task titles and statuses as CSV. Keep the header for an empty list."
 BASE = '''def export(tasks):
     raise NotImplementedError
@@ -117,15 +119,15 @@ def respond(stage, state, project):
     issue = state["issue"]
     fail = state["fail_once"] and state["fixes"] == 0
     if stage == "INTAKE":
-        setup(project, issue)
+        telemetry.measure("checkout", setup, project, issue)
         return f"Local fixture issue #{issue}. {BRIEF}", True
     verify(project, issue)
     if stage == "DEVELOPMENT":
         if state["fixes"] and f"BUG-{state['fixes']}.md" not in state["artifacts"]:
             raise ValueError("Repair requires a recorded bug.")
-        return develop(project, fail), True
+        return telemetry.measure("edit", develop, project, fail), True
     if stage == "QA_REPORT":
-        passed, report = check(project, fail)
+        passed, report = telemetry.measure("tests", check, project, fail, succeeded=lambda result: result[0])
         return report, passed
     if stage in {"REVIEW", "PR_READY", "RELEASE", "RETRO"}:
         verify_result(project)

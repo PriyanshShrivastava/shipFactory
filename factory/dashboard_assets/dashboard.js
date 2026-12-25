@@ -10,18 +10,26 @@ const node = (tag, value = "", cls = "") => {
 };
 const label = (value) => value ? value.toLowerCase().replaceAll("_", " ") : "—";
 const cents = (value) => value === null ? "—" : `${value}¢`;
-const attention = (event) => ["failed", "stage error", "rejected", "budget_stop", "fix_limit", "kill switch",
+const attention = (event) => (event.tool && event.outcome !== "success") || ["failed", "stage error", "rejected", "budget_stop", "fix_limit", "kill switch",
   "actor allowance exceeded", "permission denied", "permission revoked", "awaiting approval"].includes(event.event);
 const stageNames = {INTAKE: "Intake", BRD: "Requirements", PRD: "Product scope", DESIGN: "Design",
   ARCHITECTURE: "Architecture", SPRINT: "Sprint plan", TEST_PLAN: "Test plan",
   DEVELOPMENT: "Implementation", QA_REPORT: "QA", REVIEW: "Review", PR_READY: "PR preparation",
   RELEASE: "Release", RETRO: "Retrospective"};
 let snapshot;
+let visibleRows = [];
+const network = createNetwork(actor => {
+  document.querySelector('[data-view="events"]').click();
+  byId("actor").value = actor;
+  network.select(actor);
+  drawLog();
+});
 let mode = "events";
 const documents = {diff: "Staged patch", failure: "Repair request", feedback: "Revision request"};
 
 function showExecutions() {
   const rows = snapshot.executions;
+  visibleRows = rows;
   text("result-count", rows.length ? rows.length + " recorded stage attempts" : "No recorded attempts in this window.");
   byId("executions").replaceChildren(...[...rows].reverse().map(row => {
     const item = node("article");
@@ -119,6 +127,7 @@ function showControls(view) {
 }
 
 function eventLabel(event) {
+  if (event.tool) return event.tool + " · " + event.outcome + " · " + event.duration_ms + " ms";
   if (event.event === "handoff") {
     const title = documents[event.document] || stageNames[event.document];
     return event.sender + " → " + event.actor + " · " + title + " (" + event.document + ") · " +
@@ -145,20 +154,23 @@ function drawLog() {
   const kind = byId("event-type").value;
   const severity = byId("severity").value;
   const rows = snapshot.events.filter(event =>
-    (mode !== "handoffs" || event.event === "handoff")
+    (mode !== "tools" || event.tool)
+    && (mode !== "handoffs" || event.event === "handoff")
     && (mode !== "permissions" || event.event.startsWith("permission "))
     && (!actor || event.actor === actor || event.sender === actor)
     && (!kind || event.event === kind)
     && (!severity || (severity === "attention") === attention(event))
     && [event.actor, event.stage, stageNames[event.stage], eventLabel(event)].join(" ").toLowerCase().includes(query));
+  visibleRows = rows;
   const suffix = snapshot.events_omitted ? ` · ${snapshot.events_omitted} outside this view` : "";
   text("result-count", `${rows.length} of ${snapshot.events.length} events${suffix}`);
-  byId("events").replaceChildren(...rows.reverse().map(event => {
+  byId("events").replaceChildren(...[...rows].reverse().map(event => {
     const tr = node("tr");
     const actorCell = node("td", event.actor || "—");
-    actorCell.append(node("span", stageNames[event.stage] || label(event.stage), "meta"));
-    tr.append(node("td", event.timestamp.slice(11, 19)), actorCell,
-      node("td", eventLabel(event), attention(event) ? "attention" : ""),
+    const success = event.outcome === "success" || ["passed", "approved", "permission allowed"].includes(event.event);
+    tr.append(node("td", new Date(event.timestamp).toISOString().slice(11, 23)), actorCell,
+      node("td", stageNames[event.stage] || label(event.stage)),
+      node("td", eventLabel(event), attention(event) ? "attention" : success ? "success" : ""),
       node("td", cents(event.allowance_cents)));
     return tr;
   }));
@@ -168,7 +180,9 @@ function draw(view) {
   snapshot = view;
   showControls(view);
   drawRequests(view);
-  byId("export").disabled = Boolean(view.error);
+  byId("export").disabled = byId("ndjson").disabled = Boolean(view.error);
+  byId("live").classList.toggle("offline", Boolean(view.error));
+  text("run-id", view.run_id ? " / " + view.run_id : "");
   byId("policy").hidden = mode !== "permissions" || !view.permissions?.length;
   byId("roles").replaceChildren(...(view.permissions || []).map(role => {
     const item = node("p");
@@ -180,48 +194,31 @@ function draw(view) {
     return item;
   }));
   if (view.error) {
-    text("live", view.error);
+    text("live", "Offline");
+    byId("live").title = view.error;
     for (const id of ["status", "checkpoint", "budget", "fixes"]) text(id, "—");
     text("provider", "");
     text("tokens", "");
-    byId("stages").replaceChildren();
+    byId("actor").value = "";
+    network.render(null);
+    text("detail", view.error);
     drawLog();
     return;
   }
-  text("live", "Updates every 3 seconds");
+  text("live", "Local · 3s");
+  byId("live").title = "Checking the local checkpoint every 3 seconds";
   text("status", label(view.status));
   text("checkpoint", view.gate ? `Approve ${label(view.gate)}` : stageNames[view.next] || "—");
   const qualifier = view.provider === "mock" ? "simulated" : "reserved";
   text("budget", `${cents(view.spent)} / ${cents(view.budget)} ${qualifier}`);
   text("fixes", view.fixes ?? "—");
   text("provider", view.provider === "mock" ? "Offline fixture · 0¢ actual" : view.provider || "Provider unavailable");
-  text("tokens", view.estimated_input_tokens == null ? "" :
-    view.estimated_input_tokens.toLocaleString() + " estimated input tokens");
-  const latest = new Map();
-  const tracked = {"stage started": "Running", "stage error": "Failed", reserved: "Running", passed: "Done", failed: "Failed", "awaiting approval": "Waiting"};
-  for (const event of view.events) {
-    if (Object.hasOwn(tracked, event.event)) latest.set(event.stage, tracked[event.event]);
-    if (event.event === "approved") {
-      const waiting = [...latest].filter(([, status]) => status === "Waiting").at(-1);
-      if (waiting) latest.set(waiting[0], "Done");
-    }
-  }
-  byId("stages").replaceChildren(...Object.entries(view.stages).map(([stage, actor]) => {
-    const item = node("li");
-    let state = latest.get(stage) || "Queued";
-    if (stage === view.next && ["paused", "cancelled", "budget_stop", "fix_limit"].includes(view.status)) {
-      state = {paused: "Paused", cancelled: "Cancelled", budget_stop: "Blocked", fix_limit: "Failed"}[view.status];
-    }
-    item.dataset.state = state;
-    const dot = node("span", "", "dot");
-    dot.setAttribute("aria-hidden", "true");
-    const name = node("span", stageNames[stage] || label(stage));
-    name.append(node("span", actor, "meta"));
-    item.append(dot, name, node("span", state, "stage-state"));
-    return item;
-  }));
+  text("tokens", view.estimated_input_tokens == null ? "—" :
+    view.estimated_input_tokens.toLocaleString());
+  network.render(view);
   for (const [id, field, caption] of [["actor", "actor", "All actors"], ["event-type", "event", "All events"]]) {
-    const values = [...new Set(view.events.map(e => e[field]).filter(Boolean))].sort();
+    const values = [...new Set(field === "actor" ? [...Object.values(view.stages), "Human"] :
+      view.events.map(e => e.event))].sort();
     const select = byId(id);
     const before = select.value;
     select.replaceChildren(new Option(caption, ""), ...values.map(value => new Option(value, value)));
@@ -235,9 +232,8 @@ async function refresh() {
     const result = await fetch("/snapshot.json", {cache: "no-store", signal: AbortSignal.timeout(2000)});
     const current = await result.json();
     if (JSON.stringify(current) !== JSON.stringify(snapshot)) draw(current);
-    else text("live", current.error || "Updates every 3 seconds");
   } catch {
-    text("live", "Dashboard disconnected");
+    draw({error: "Disconnected"});
   } finally {
     setTimeout(refresh, 3000);
   }
@@ -246,6 +242,7 @@ async function refresh() {
 for (const button of document.querySelectorAll("[data-view]")) {
   button.addEventListener("click", () => {
     mode = button.dataset.view;
+    network.select("");
     for (const other of document.querySelectorAll("[data-view]")) other.setAttribute("aria-pressed", String(other === button));
     for (const id of ["search", "actor", "event-type", "severity"]) byId(id).value = "";
     document.querySelector(".filters").hidden = mode === "runs";
@@ -257,17 +254,22 @@ for (const button of document.querySelectorAll("[data-view]")) {
 }
 for (const id of ["search", "actor", "event-type", "severity"]) byId(id).addEventListener("input", drawLog);
 const root = document.documentElement;
-root.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+root.dataset.theme = "dark";
 byId("theme").addEventListener("click", () => {
   root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
 });
-byId("export").addEventListener("click", () => {
+byId("actor").addEventListener("change", event => network.select(event.target.value));
+function download(filtered) {
   if (!snapshot || snapshot.error) return;
-  const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot, null, 2)], {type: "application/json"}));
+  const payload = filtered ? visibleRows.map(row => JSON.stringify(row) + "\n") : [JSON.stringify(snapshot, null, 2)];
+  const type = filtered ? "application/x-ndjson" : "application/json";
+  const url = URL.createObjectURL(new Blob(payload, {type}));
   const anchor = node("a");
   anchor.href = url;
-  anchor.download = "shipfactory-audit.json";
+  anchor.download = filtered ? "shipfactory-filtered.ndjson" : "shipfactory-audit.json";
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
+}
+byId("export").onclick = () => download(false);
+byId("ndjson").onclick = () => download(true);
 refresh();

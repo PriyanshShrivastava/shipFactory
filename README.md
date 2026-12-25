@@ -120,11 +120,15 @@ Each run has a private directory at `.factory/runs/<id>/` under the directory wh
 
 ## Inspect a run
 
-From the run's working directory, start `./shipfactory dashboard RUN_ID` and open the printed loopback URL. The read-only dashboard shows workflow states, approval checkpoints, reserved budget, repair attempts and a filterable audit log. It makes zero model calls.
+From the run's working directory, start `./shipfactory dashboard RUN_ID` and open the printed loopback URL. Mission control checks the local checkpoint every three seconds. Select any agent to inspect its latest stage and filter the telemetry log. Choose **Replay** to see fast attempts in sequence. Replay does no work and spends no tokens. The dashboard is read-only by default.
+
+![Active development during a run with a local stub provider](docs/agent-network.png)
+
+For a key-free demo, run `./shipfactory run --fail-once`. Open its dashboard, then approve `prd` and `architecture` using the commands under **Run controls in your terminal**. Choose **Tools** and filter by **Needs attention** to see the first failed test. Clear that filter to see the repair and passing test. Download the filtered rows with **NDJSON** or the bounded snapshot with **Export JSON**. All telemetry stays local.
 
 ![Read-only dashboard showing an offline run at the merge approval gate](docs/run-dashboard.png)
 
-Use **Handoffs** for recorded exchanges between roles, **Executions** for individual attempts and timing, and **Permissions** for role policy and decisions. Search for a capability such as `handoff` to see recorded permission decisions. The budget panel shows estimated input tokens when usage data is available. The screenshot uses synthetic permission events.
+Use **Handoffs** for recorded exchanges between roles, **Executions** for individual attempts and timing, and **Permissions** for role policy and decisions. Search for a capability such as `handoff` to see recorded permission decisions. The budget panel shows estimated input tokens when usage data is available. The merge screenshot includes synthetic permission and handoff events.
 
 For local actions, start `./shipfactory dashboard RUN_ID --controls` in an interactive terminal. At a waiting checkpoint, request a planning approval or revision, cancel the run or revoke a scoped permission. Confirm the exact action in that terminal within 45 seconds. A planning approval or rejection may trigger provider calls against the existing allowance. Execution of tests, publication, merge and deployment keep their separate CLI gates. [Control walkthrough and screenshot](docs/run-dashboard.md#local-controls)
 

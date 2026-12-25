@@ -3,28 +3,70 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Run activity | ShipFactory</title>
+  <title>Mission control | ShipFactory</title>
   <link rel="stylesheet" href="/dashboard.css">
+  <script defer src="/network.js"></script>
   <script defer src="/dashboard.js"></script>
 </head>
 <body>
-  <header class="bar">
-    <div class="wrap bar-content">
-      <a class="brand" href="/">Ship<span>Factory</span></a>
-      <div class="tools"><span class="mode">Read only</span><button id="theme" type="button">Switch theme</button></div>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="/">
+        <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+          <path fill="currentColor" d="M16 1 31 9 16 17 1 9Z M1 13 16 21 31 13V18L16 26 1 18Z"/>
+          <path fill="currentColor" opacity=".55" d="M1 21 16 29 31 21V24L16 32 1 24Z"/>
+        </svg>ShipFactory</a>
+      <h1>Mission control</h1>
+      <span id="run-id"></span>
+      <span id="live" role="status">Connecting</span>
+      <span class="mode">Read only</span>
+      <button id="theme" aria-label="Switch theme" title="Switch theme">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+      </button>
     </div>
   </header>
   <main class="wrap">
-    <div class="title-row">
-      <h1>Run activity</h1>
-      <span id="live" class="live" role="status">Loading checkpoint</span>
+    <div class="layout">
+      <section class="network panel" aria-labelledby="workflow">
+        <div class="heading">
+          <h2 id="workflow">Agent network</h2>
+          <span id="playback"></span>
+          <button id="replay" disabled>Replay</button>
+          <button id="motion" aria-label="Pause motion" title="Pause motion">Ⅱ</button>
+        </div>
+        <div id="map">
+          <canvas aria-hidden="true"></canvas>
+          <div class="bank" id="planning"></div>
+          <button id="core"><strong>Orchestrator</strong><span id="core-state"></span></button>
+          <div class="bank" id="delivery"></div>
+        </div>
+        <div class="legend">
+          <span data-state="Running">Running</span><span data-state="Done">Done</span>
+          <span data-state="Waiting">Waiting</span><span data-state="Queued">Queued</span>
+          <span data-state="Blocked">Blocked</span>
+        </div>
+      </section>
+      <section class="panel overview" aria-labelledby="overview">
+        <div class="heading"><h2 id="overview">Run overview</h2><span id="status">—</span></div>
+        <div class="body">
+          <div class="progress"><span>Stages passed</span><strong id="total"></strong></div>
+          <div id="segments"></div>
+          <div class="gate"><span class="eyebrow">Next checkpoint</span><strong id="checkpoint">—</strong></div>
+          <div class="focus">
+            <div class="eyebrow" id="focus-mode">Agent focus</div>
+            <button id="reset" hidden>Clear</button>
+            <strong id="focus"></strong>
+            <span id="detail"></span>
+          </div>
+          <dl>
+            <div><dt>Provider</dt><dd id="provider">—</dd></div>
+            <div><dt>Budget</dt><dd id="budget">—</dd></div>
+            <div><dt>Est. input tokens</dt><dd id="tokens">—</dd></div>
+            <div><dt>Repairs</dt><dd id="fixes">—</dd></div>
+          </dl>
+        </div>
+      </section>
     </div>
-    <dl class="summary">
-      <div><dt>Run status</dt><dd id="status">—</dd></div>
-      <div><dt>Next checkpoint</dt><dd id="checkpoint">—</dd></div>
-      <div><dt>Budget</dt><dd><span id="budget">—</span><span class="meta" id="provider"></span><span class="meta" id="tokens"></span></dd></div>
-      <div><dt>Repair attempts</dt><dd id="fixes">—</dd></div>
-    </dl>
     <section id="requests" hidden aria-label="Request a run action">
       <h2>Request a run action</h2>
       <p>Review the local files first. Confirm each request in the dashboard terminal.</p>
@@ -36,18 +78,16 @@
       <p id="instruction"></p>
       <div id="commands"></div>
     </details>
-    <div class="layout">
-      <section class="stages" aria-labelledby="workflow">
-        <h2 id="workflow">Workflow</h2>
-        <ol id="stages"></ol>
-      </section>
-      <section class="activity" aria-labelledby="audit">
-        <div class="section-heading">
-          <h2 id="audit">Audit log</h2>
-          <button id="export" type="button" disabled>Export JSON</button>
+    <section class="panel activity" aria-labelledby="audit">
+        <div class="heading">
+          <h2 id="audit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12h5l4-9 4 18 4-9h5"/></svg>Telemetry</h2>
+          <span id="result-count"></span>
+          <button id="export" disabled>Export JSON</button>
+          <button id="ndjson" disabled title="Download filtered rows">NDJSON</button>
         </div>
         <div class="views" role="group" aria-label="Activity view">
           <button type="button" data-view="events" aria-pressed="true">All events</button>
+          <button type="button" data-view="tools" aria-pressed="false">Tools</button>
           <button type="button" data-view="handoffs" aria-pressed="false">Handoffs</button>
           <button type="button" data-view="runs" aria-pressed="false">Executions</button>
           <button type="button" data-view="permissions" aria-pressed="false">Permissions</button>
@@ -58,21 +98,19 @@
           <div id="roles"></div>
         </details>
         <div class="filters">
-          <label>Search events<input type="search" id="search" placeholder="Role, document or stage"></label>
-          <label>Actor<select id="actor"><option value="">All actors</option></select></label>
-          <label>Event type<select id="event-type"><option value="">All events</option></select></label>
-          <label>Severity<select id="severity"><option value="">All severities</option><option value="attention">Needs attention</option><option value="info">Info</option></select></label>
+          <label><span>Search events</span><input type="search" id="search" placeholder="Search telemetry…"></label>
+          <label><span>Actor</span><select id="actor"><option value="">All actors</option></select></label>
+          <label><span>Event type</span><select id="event-type"><option value="">All events</option></select></label>
+          <label><span>Severity</span><select id="severity"><option value="">All severities</option><option value="attention">Needs attention</option><option value="info">Info</option></select></label>
         </div>
-        <p id="result-count">Waiting for run events.</p>
         <div class="table-wrap">
           <div id="executions" hidden></div>
           <table id="log">
-            <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Actor / stage</th><th scope="col">Event</th><th scope="col">Allowance</th></tr></thead>
+            <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Agent</th><th scope="col">Stage</th><th scope="col">Event</th><th scope="col">Allowance</th></tr></thead>
             <tbody id="events"></tbody>
           </table>
         </div>
-      </section>
-    </div>
+    </section>
   </main>
 </body>
 </html>
