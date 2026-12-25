@@ -38,7 +38,7 @@ else:
 
     def cli(self, *args, answers):
         result = subprocess.run([sys.executable, CLI, *args], cwd=self.root,
-                                env={"PATH": str(self.root) + os.pathsep + os.environ["PATH"]},
+                                env={"HOME": str(self.root), "PATH": str(self.root) + os.pathsep + os.environ["PATH"]},
                                 text=True, input=answers, capture_output=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout

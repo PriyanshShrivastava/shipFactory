@@ -23,7 +23,16 @@ Start with `./shipfactory` and choose **idea**, **review**, **continue** or **de
 
 With **idea**, choose **brainstorm** to compare three directions, **build** to develop a specific solution or **plan** for an offline worksheet. Omit the text to enter your brief at the prompt. Guided review asks for the repository and confirmation before sharing context with your signed-in CLI.
 
-Choose **settings** in the idea menu to select a signed-in CLI, a compatible local server or an API with [environment credentials](#provider-setup-and-diagnostics). Enter the model identifier for API and local servers. Keep credentials out of the answers. Set the total allowance, per-stage estimate and timeout, then optionally select a [version-2 policy](docs/run-policy.md). The validated policy is copied into this run and survives resume. The example policy deliberately pauses before inference. Use the permissions dashboard to see the decision. A blank policy choice uses the standard gates without additional role restrictions.
+**Brainstorm** and **build** check for supported signed-in sessions and configured API adapters. With only `GEMINI_API_KEY` exported, enter your Gemini model ID when asked. Never paste a key into a ShipFactory prompt. If several providers are configured, choose by name or number. A configured key or local server address indicates availability for selection. Discovery makes no inference request and cannot verify quota or model access.
+
+Check the proposed provider, model and allowance before starting.
+
+- **y** starts planning and remembers the provider and model in `~/.shipfactory/preferences.json` (private to your user, shared across projects). Signed-in sessions use their default model. Remove the file to reset.
+- **once** starts this run without changing your preference. **change** lets you pick another provider or model. Press Enter at confirmation to stop.
+- If your preferred provider is unavailable, choose another provider or **plan** offline. To use a missing API, export its named variable in the shell and restart. A local server is selectable without a key.
+- Spending approval, policy, timeout, endpoints, credentials and budgets are never stored in preferences. Resume keeps the existing run configuration. Explicit `run`, `ask` and repository review keep their own provider selection.
+
+Choose **settings** in the idea menu or at confirmation to select a signed-in CLI, a compatible local server or an API with [environment credentials](#provider-setup-and-diagnostics). Enter the model identifier for API and local servers. Keep credentials out of the answers. Set the total allowance, per-stage estimate and timeout, then optionally select a [version-2 policy](docs/run-policy.md). The validated policy is copied into this run and survives resume. The example policy deliberately pauses before inference. Use the permissions dashboard to see the decision. A blank policy choice uses the standard gates without additional role restrictions.
 
 For live work, confirm the provider and estimated allowance. Review requirements, product scope, design, architecture and sprint in order. Approve, replace the document, or send feedback to the author. At sprint approval choose Python, Node or a trusted test command. Inspect the patch before agreeing to run project code. Press Enter at a decision to stop, then use **continue** with the printed run ID. Follow progress in another terminal with `./shipfactory dashboard RUN_ID`.
 

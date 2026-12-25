@@ -26,20 +26,26 @@ INPUTS = {
 }
 
 
-def select_provider():
+def signed_in_providers():
     for name, args in (("codex", ["login", "status"]), ("claude", ["auth", "status", "--json"])):
         if not shutil.which(name):
             continue
         try:
-            check = subprocess.run([name, *args], timeout=10, text=True, capture_output=True)
+            check = subprocess.run([name, *args], timeout=10, text=True, capture_output=True,
+                                   env=providers.session_environment(), stdin=subprocess.DEVNULL)
             if check.returncode:
                 continue
             if name == "codex" and "chatgpt" in (check.stdout + check.stderr).lower():
-                return name
-            if name == "claude" and json.loads(check.stdout).get("loggedIn"):
-                return name
+                yield name
+            if name == "claude" and isinstance(auth := json.loads(check.stdout), dict) and auth.get("loggedIn") is True:
+                yield name
         except (ValueError, OSError, subprocess.TimeoutExpired):
             continue
+
+
+def select_provider():
+    for name in signed_in_providers():
+        return name
     raise ValueError("Sign in to a supported CLI or explicitly choose --provider and --model.")
 
 

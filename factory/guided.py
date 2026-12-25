@@ -1,7 +1,8 @@
 """Interactive intake for local projects. Keep automation on the explicit run command."""
+import os
 from pathlib import Path
 
-from . import live, policy, providers
+from . import live, policy, preferences, providers
 
 
 def choose(question, options):
@@ -19,28 +20,71 @@ def choose(question, options):
 
 
 def positive_limit(label, default, maximum):
-    value = input(f"{label} [{default}]: ").strip() or str(default)
-    if not value.isascii() or not value.isdecimal() or len(value) > 9 or not 1 <= int(value) <= maximum:
-        raise ValueError(f"Choose a whole number from 1 to {maximum}.")
-    return int(value)
+    while True:
+        value = input(f"{label} [{default}]: ").strip() or str(default)
+        if value.isascii() and value.isdecimal() and len(value) <= 9 and 1 <= int(value) <= maximum:
+            return int(value)
+        print(f"Choose a whole number from 1 to {maximum}.")
+
+
+def select_guided(run, *, manual=False):
+    saved = None if manual else preferences.load()
+    ready = {name for name, (variable, _) in providers.APIS.items() if os.getenv(variable, "").strip()}
+    if saved and (saved[0] in ready or saved[0] == "local"):
+        run.provider, run.model = saved
+        return True
+    ready.update(live.signed_in_providers())
+    choices = {"codex": "Sign in to this CLI first", "claude": "Sign in to this CLI first"}
+    for name, (variable, _) in providers.APIS.items():
+        choices[name] = f"Export {variable} in your shell before starting"
+    choices["local"] = "Compatible server (optional key)"
+    if os.getenv("SHIPFACTORY_BASE_URL", "").strip():
+        ready.add("local")
+    for name in ready:
+        choices[name] = "Configured API" if name in providers.APIS else "Signed-in CLI"
+    choices["plan"] = "Use an offline worksheet instead"
+    available = ready | {"local"}
+    if saved:
+        if saved[0] in available:
+            run.provider, run.model = saved
+            return True
+        print(f"Saved provider unavailable. {choices[saved[0]]}. Choose another provider or plan offline.")
+        manual = True
+    provider = next(iter(ready)) if not manual and len(ready) == 1 else None
+    while True:
+        if not provider:
+            provider = choose("Which provider should handle this idea?", choices)
+        if not provider:
+            return False
+        if provider == "plan":
+            run.provider = "plan"
+            return True
+        if provider not in available:
+            print(choices[provider] + ". Choose another option or restart after setup.")
+            provider = None
+            continue
+        model = ""
+        if provider in providers.APIS:
+            model = input(f"{provider} model identifier (no keys, Enter to change provider): ").strip()
+            if not model:
+                provider = None
+                continue
+            if not preferences.valid_model(model):
+                print("Enter a credential-free model identifier of up to 128 characters.")
+                continue
+        run.provider, run.model = provider, model
+        return True
 
 
 def settings(run):
     from .engine import STAGES
 
-    choices = {"codex": "Signed-in CLI", "claude": "Signed-in CLI"}
-    for name in providers.APIS:
-        choices[name] = "Compatible server" if name == "local" else "API using environment credentials"
-    provider = choose("Which provider should handle this run?", choices)
-    if not provider:
+    if not select_guided(run, manual=True):
         return False
-    run.provider = provider
-    if provider in providers.APIS:
-        run.model = input("Model identifier: ").strip()
-        if not run.model or len(run.model) > 128 or not run.model.isprintable() or providers.redact(run.model) != run.model:
-            raise ValueError("Enter a credential-free model identifier.")
+    if run.provider == "plan":
+        return True
     run.budget_cents = positive_limit("Total estimated allowance in cents", run.budget_cents, 1000000)
-    run.step_cents = positive_limit("Estimated cents per stage", run.step_cents, run.budget_cents)
+    run.step_cents = positive_limit("Estimated cents per stage", min(run.step_cents, run.budget_cents), run.budget_cents)
     run.timeout = positive_limit("Provider timeout in seconds", run.timeout, 3600)
     path = input("Version-2 policy file [Enter for no custom policy]: ").strip()
     if path:
@@ -52,6 +96,7 @@ def settings(run):
             raise ValueError("Guided settings require a version-2 scoped policy.")
         print("Policy layers:", ", ".join(sorted(run.guided_policy["layers"])))
     else:
+        run.guided_policy = None
         print("Using standard gates without a custom role policy.")
     return True
 
@@ -99,18 +144,33 @@ def start(parser, args):
     if mode == "settings":
         if not settings(run):
             return None
-        mode = choose("How should the team start?", modes)
+        mode = "plan" if run.provider == "plan" else choose("How should the team start?", modes)
     if not mode:
         return None
-    if mode == "plan":
-        return parser.parse_args(["plan", "--brief=" + brief])
-    if run.provider == "auto":
-        run.provider = live.select_provider()
-    print(f"Local project using {run.provider}. The brief and role outputs go to the selected provider.")
-    print(f"Estimated allowance {run.budget_cents}¢ total, {run.step_cents}¢ per stage. "
-          f"Provider timeout {run.timeout}s. Actual billing depends on your account.")
-    if input("Start planning with this allowance? [y/N] ").strip().lower() not in {"y", "yes"}:
+    if mode != "plan" and run.provider == "auto" and not select_guided(run):
         return None
+    while True:
+        if mode == "plan" or run.provider == "plan":
+            return parser.parse_args(["plan", "--brief=" + brief])
+        print(f"Local project using {run.provider} ({run.model or 'session default'}). "
+              "The brief and role outputs go to the selected provider.")
+        print(f"Estimated allowance {run.budget_cents}¢ total, {run.step_cents}¢ per stage. "
+              f"Provider timeout {run.timeout}s. Actual billing depends on your account.")
+        answer = input("Start planning? [y = remember provider and model / once / change / settings / N] ").strip().lower()
+        if answer in {"y", "yes", "once"}:
+            if answer != "once":
+                preferences.save(run.provider, run.model)
+            break
+        if answer == "change":
+            if not select_guided(run, manual=True):
+                return None
+        elif answer == "settings":
+            if not settings(run):
+                return None
+        elif answer in {"", "n", "no"}:
+            return None
+        else:
+            print("Choose yes, once, change, settings or no.")
     run.task = brief
     run.guided = mode
     run.approve_spend = True

@@ -89,6 +89,10 @@ def api_call(name, prompt, model, timeout):
     return result["choices"][0]["message"]["content"]
 
 
+def session_environment():
+    return {k: v for k, v in os.environ.items() if k in {"HOME", "PATH", "LANG", "TMPDIR", "USER"}}
+
+
 def cli_call(name, prompt, timeout):
     if name == "custom":
         try:
@@ -107,7 +111,7 @@ def cli_call(name, prompt, timeout):
             path.write_text(prompt, encoding="utf-8")
             command = [*command, str(path)]
             prompt = ""
-        env = {k: v for k, v in os.environ.items() if k in {"HOME", "PATH", "LANG", "TMPDIR", "USER"}}
+        env = session_environment()
         key = {"codex": "OPENAI_API_KEY", "grok": "XAI_API_KEY", "claude": "ANTHROPIC_API_KEY"}.get(name)
         if key and name not in {"codex", "claude"} and os.getenv(key):
             env[key] = os.environ[key]
