@@ -12,15 +12,48 @@ from .common import CONFIG, clean
 from factory.providers import NoRedirect
 
 
+def operation(path, method):
+    if method == "PATCH":
+        return "update evidence comment"
+    if method == "POST":
+        return "create evidence comment"
+    if path.endswith("/pulls"):
+        return "find pull request"
+    if path.endswith("/check-runs"):
+        return "read checks"
+    if path.startswith("issues/"):
+        return "list comments"
+    if "/files?" in path:
+        return "list changed files"
+    return "read pull request"
+
+
 def api(path, payload=None, method="POST"):
-    args = ["gh", "api", "repos/" + os.environ["GITHUB_REPOSITORY"] + "/" + path]
-    if payload:
-        args.extend(["--method", method, "--input", "-"])
-    result = subprocess.run(args, capture_output=True, text=True, timeout=45,
-                            input=json.dumps(payload) if payload else None)
-    if result.returncode:
-        sys.exit("Could not read PR metadata or publish evidence. Check workflow permissions.")
-    return json.loads(result.stdout)
+    verb = "GET" if payload is None else method
+    label = operation(path, verb)
+    args = ["gh", "api", "--include", "--method", verb,
+            "repos/" + os.environ["GITHUB_REPOSITORY"] + "/" + path]
+    if payload is not None:
+        args.extend(["--input", "-"])
+    # Do not relay raw CLI diagnostics, response bodies or request arguments.
+    try:
+        result = subprocess.run(args, capture_output=True, timeout=45,
+                                input=json.dumps(payload).encode() if payload is not None else None)
+    except subprocess.TimeoutExpired:
+        sys.exit(f"GitHub API failed to {label} (timeout).")
+    except OSError:
+        sys.exit(f"GitHub API failed to {label} (client unavailable).")
+    headers, separator, body = result.stdout.replace(b"\r\n", b"\n").partition(b"\n\n")
+    status = re.match(rb"HTTP/[0-9.]+ ([1-5][0-9]{2})\b", headers)
+    if not status or not separator:
+        sys.exit(f"GitHub API failed to {label} (no HTTP response).")
+    code = int(status[1])
+    if result.returncode or not 200 <= code < 300:
+        sys.exit(f"GitHub API failed to {label} (HTTP {code}).")
+    try:
+        return json.loads(body)
+    except (ValueError, RecursionError):
+        sys.exit(f"GitHub API failed to {label} (invalid JSON, HTTP {code}).")
 
 
 def excerpts(files):
