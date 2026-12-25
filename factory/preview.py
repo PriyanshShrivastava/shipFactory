@@ -6,9 +6,11 @@ import mimetypes
 from pathlib import Path
 import re
 import time
+from threading import Lock
 from urllib.parse import unquote, urlsplit
 
 from .providers import redact
+from .stream import DashboardServer, Feed
 
 ALLOWED = {".html", ".css", ".js", ".json", ".png", ".jpg", ".jpeg", ".webp", ".svg"}
 LIMIT = 8 * 1024 * 1024
@@ -43,6 +45,9 @@ def snapshot(directory):
 
 @contextmanager
 def serve(files, port, *, snapshot=None, submit=None):
+    feed = Feed(snapshot) if snapshot is not None else None
+    actions = Lock()
+
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             if submit is None:
@@ -63,7 +68,9 @@ def serve(files, port, *, snapshot=None, submit=None):
                 return
             try:
                 payload = self.rfile.read(int(length))
-                if len(payload) != int(length) or not submit(json.loads(payload)):
+                with actions:
+                    accepted = len(payload) == int(length) and submit(json.loads(payload))
+                if not accepted:
                     self.send_error(409)
                     return
             except (ValueError, TypeError, KeyError, OSError, RecursionError, AttributeError):
@@ -77,6 +84,13 @@ def serve(files, port, *, snapshot=None, submit=None):
             address, bound_port = self.server.server_address
             if self.headers.get("Host") != f"{address}:{bound_port}":
                 self.send_error(400)
+                return
+            if self.path == "/events" and feed:
+                origin = self.headers.get("Origin")
+                if origin is not None and origin != f"http://{address}:{bound_port}":
+                    self.send_error(403)
+                    return
+                feed.serve(self)
                 return
             path = unquote(urlsplit(self.path).path)
             path = "/index.html" if path == "/" else path
@@ -106,7 +120,8 @@ def serve(files, port, *, snapshot=None, submit=None):
         def log_message(self, *args):
             pass
 
-    with HTTPServer(("127.0.0.1", port), Handler) as server:
+    server_type = DashboardServer if feed else HTTPServer
+    with server_type(("127.0.0.1", port), Handler) as server:
         server.timeout = 0.5
         yield server
 

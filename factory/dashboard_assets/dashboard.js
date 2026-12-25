@@ -205,8 +205,7 @@ function draw(view) {
     drawLog();
     return;
   }
-  text("live", "Local · 3s");
-  byId("live").title = "Checking the local checkpoint every 3 seconds";
+
   text("status", label(view.status));
   text("checkpoint", view.gate ? `Approve ${label(view.gate)}` : stageNames[view.next] || "—");
   const qualifier = view.provider === "mock" ? "simulated" : "reserved";
@@ -227,16 +226,70 @@ function draw(view) {
   drawLog();
 }
 
-async function refresh() {
+let source;
+let refreshTimer;
+let heartbeatTimer;
+let generation = 0;
+
+function display(current, streaming) {
+  if (JSON.stringify(current) !== JSON.stringify(snapshot)) draw(current);
+  if (!current.error) {
+    text("live", streaming ? "Local · Live" : "Local · 3s");
+    byId("live").title = streaming ? "Server-Sent Events over loopback" : "Checking the local checkpoint every 3 seconds";
+  }
+}
+
+function disconnect() {
+  generation++;
+  source?.close();
+  source = null;
+  clearTimeout(refreshTimer);
+  clearTimeout(heartbeatTimer);
+}
+
+async function poll(remaining) {
+  const version = generation;
   try {
     const result = await fetch("/snapshot.json", {cache: "no-store", signal: AbortSignal.timeout(2000)});
+    if (!result.ok) throw new Error();
     const current = await result.json();
-    if (JSON.stringify(current) !== JSON.stringify(snapshot)) draw(current);
+    if (version === generation) display(current, false);
   } catch {
-    draw({error: "Disconnected"});
-  } finally {
-    setTimeout(refresh, 3000);
+    if (version === generation) display({error: "Disconnected"}, false);
   }
+  if (version === generation) {
+    refreshTimer = setTimeout(() => remaining === 1 ? connect() : poll(remaining - 1), 3000);
+  }
+}
+
+function connect() {
+  disconnect();
+  if (!window.EventSource) return poll(Infinity);
+  const stream = new EventSource("/events");
+  source = stream;
+  function fallback() {
+    if (source !== stream) return;
+    disconnect();
+    display({error: "Disconnected"}, false);
+    poll(5);
+  }
+  function heartbeat() {
+    if (source !== stream) return;
+    clearTimeout(heartbeatTimer);
+    heartbeatTimer = setTimeout(fallback, 25000);
+  }
+  stream.onmessage = event => {
+    if (source !== stream) return;
+    heartbeat();
+    try {
+      display(JSON.parse(event.data), true);
+    } catch {
+      fallback();
+    }
+  };
+  stream.addEventListener("heartbeat", heartbeat);
+  stream.onerror = fallback;
+  heartbeat();
 }
 
 for (const button of document.querySelectorAll("[data-view]")) {
@@ -272,4 +325,5 @@ function download(filtered) {
 }
 byId("export").onclick = () => download(false);
 byId("ndjson").onclick = () => download(true);
-refresh();
+window.addEventListener("pagehide", disconnect);
+window.addEventListener("pageshow", connect);
