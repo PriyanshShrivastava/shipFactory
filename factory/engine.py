@@ -42,7 +42,7 @@ def atomic(path, data):
 def event(state, kind, actor, stage, cost=0):
     state["events"].append({
         "timestamp": datetime.now(timezone.utc).isoformat(), "actor": actor,
-        "stage": stage, "event": kind, "provider": state.get("provider", "mock"), "model": state.get("model", "csv-fixture-v1"),
+        "stage": stage, "event": kind, "provider": state.get("provider", "mock"),
         "cost_cents": None if "provider" in state else 0, "allowance_cents": cost,
     })
 
@@ -79,6 +79,9 @@ def export(folder, state):
             raise ValueError("Invalid artifact path.")
         atomic(folder / name, body)
     append_events(folder, state["events"])
+    if re.fullmatch("[a-f0-9]{12}", folder.name):
+        from . import otlp
+        otlp.write(folder, state)
     atomic(folder / "STATUS.md", summary(state) + "\n")
     warnings = [e["event"] for e in state["events"] if e["event"].startswith("budget ")]
     if "provider" in state:
