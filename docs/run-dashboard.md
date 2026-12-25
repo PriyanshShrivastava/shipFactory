@@ -14,14 +14,25 @@ Open the printed loopback URL. The page refreshes every three seconds, shows rec
 | Filesystem read | Packaged assets and one run's state.json below the working directory |
 | Filesystem writes | None from the server. Export uses an explicit browser download. |
 | Network | Loopback HTTP only, ephemeral port unless specified. Stops after 15 minutes by default. |
-| Provider tools, GitHub access, secrets and telemetry | None from the dashboard |
+| Provider tools, GitHub access, secrets and external telemetry | None from the dashboard |
 | Tokens and cost | Zero model requests |
 
 The server caps the checkpoint at 8 MiB and shows at most the latest 1,000 events. The omitted count includes events outside that window or unsupported values. It rejects symlinked run path components and non-regular files. The export excludes task text, raw artifacts, URLs, models and command output. Recorded reservations are labelled as such. Live billing stays with the provider.
 
 Search the audit log by capability, decision or role. For example, search for `handoff` or choose **permission denied** under Event type. The browser and JSON export include recognized allows, denials, revocations, policy reasons, target roles and occurrence counts. A repeated decision may cover several files. Paths, arguments and policy text stay out of the view. The budget panel totals estimated input tokens for up to 1,000 complete usage rows. Missing or malformed usage leaves the estimate blank.
 
+## Read the agent network
+
+Each card shows the last recorded attempt for that role. QA can finish a test plan before starting its later test run. The orchestration ring shows the overall status. Cyan highlights work in progress, mint shows completed attempts, and amber marks a human gate. Select a card or the center to filter telemetry by role. Choose **Clear** to return to automatic focus. The stage counter uses the latest result per stage in the visible history, so a retry cannot count twice.
+
+![Developer running with the local test provider](agent-network.png)
+
+The motion control pauses the ring and connection effects. Reduced motion starts with those effects off. **Replay** steps through the recorded attempts at a fixed pace, including retries. It changes the map and focus panel only. Checkpoint, controls, and telemetry always refer to current data. A new snapshot stops playback. The animation itself indicates no progress. A running attempt means a start was checkpointed without a finish. A hard process exit can leave that state until you resume. A missing checkpoint or disconnected server clears the view.
+
 ## Follow a run
+
+- **Tools** lists measured checkout, provider, edit, test, guardrail and publication operations when present. Durations use a monotonic clock. Rows appear on the next checkpoint, with a UTC finish time and a success, failure, denial, cancellation or error outcome. A successful provider call means it returned a response. Check **Executions** for the stage verdict. Tool events exclude commands, arguments, file paths, payloads, exception messages and output. A policy refusal before a tool starts appears under **Permissions**. Older runs have no backfilled timings.
+- **Export JSON** downloads the bounded snapshot. **NDJSON** downloads the current filtered events in recorded order, or the attempt records in the Executions view. Keep downloads private. Both formats use the same allowlisted projection.
 
 - **Handoffs** shows the sender, recipient, document category and character count for recorded deliveries. Search by either role. A returned provider call confirms that the document was supplied. Raw prompts and document bodies stay private. Runs that predate handoff instrumentation have no historical deliveries to display.
 - **Executions** lists each recorded stage attempt, trigger, UTC start and close times, duration, outcome and reserved allowance. Model stages show estimated input tokens and source window counts when available. A reservation can precede a failed call. Hard process exits can leave a missing close time.
@@ -39,7 +50,7 @@ python3 -m playwright install chromium --only-shell
 python3 scripts/dashboard-smoke.py --screenshot /tmp/shipfactory-dashboard.png
 ```
 
-The smoke test uses synthetic local data. It injects two synthetic permission outcomes into a disposable offline checkpoint and verifies filters, export, theme switching, mobile width and a checkpoint update without manual refresh.
+The smoke test uses a disposable offline run with a real failed test and repair. It adds synthetic handoff, permission and active-stage data to exercise the map and log. It verifies selection, replay, reduced motion, filters, both downloads, theme switching, mobile width, live refresh and loss of the checkpoint.
 
 ## Local controls
 

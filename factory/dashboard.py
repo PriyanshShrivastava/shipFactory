@@ -9,7 +9,7 @@ import stat
 import time
 import sys
 
-from . import engine, policy, preview, providers
+from . import engine, policy, preview, providers, telemetry
 
 ASSETS = Path(__file__).parent / "dashboard_assets"
 STATE_LIMIT = 8 * 1024 * 1024
@@ -18,7 +18,7 @@ STATUSES = {"paused", "running", "waiting", *engine.TERMINAL}
 GATES = {*engine.GATES.values(), *engine.PLANNING.values(), "test", "publish"}
 ACTORS = {"Human", *engine.STAGES.values()}
 EVENTS = {
-    "dashboard confirmation", "revised", "reserved", "passed", "failed", "approved", "awaiting approval", "paused", "cancelled",
+    "repair requested", "dashboard confirmation", "revised", "reserved", "passed", "failed", "approved", "awaiting approval", "paused", "cancelled",
     "budget_stop", "fix_limit", "budget 50%", "budget 80%", "budget 100%",
     "kill switch", "actor allowance exceeded", "stage started", "stage ended", "stage error", "rejected",
 }
@@ -90,7 +90,8 @@ def executions(events):
     active = None
     for event in events:
         kind = event["event"]
-        if kind == "stage started" and event["stage"] in engine.STAGES:
+        if (kind == "stage started" and event["stage"] in engine.STAGES
+                and event["actor"] == engine.STAGES[event["stage"]]):
             if active:
                 active["outcome"] = "interrupted"
             active = dict(stage=event["stage"], actor=event["actor"], started=event["timestamp"],
@@ -160,7 +161,15 @@ def project_state(state):
         if decision:
             kind = decision["event"]
             decision["occurrences"] = count(raw.get("occurrences")) or 1
-        if detail == "handoff":
+        if detail == "tool finished":
+            tool = option(raw.get("tool"), telemetry.TOOLS)
+            outcome = option(raw.get("outcome"), telemetry.OUTCOMES)
+            duration = count(raw.get("duration_ms"))
+            if not tool or not outcome or duration is None or not option(raw.get("actor"), ACTORS):
+                continue
+            kind = "tool finished"
+            decision = dict(tool=tool, outcome=outcome, duration_ms=duration)
+        elif detail == "handoff":
             sender = option(raw.get("sender"), ACTORS)
             document = option(raw.get("document"), DOCUMENTS)
             size = count(raw.get("characters"))
@@ -238,7 +247,7 @@ def dispatch(args, parser):
         parser.error("Use a 12-character run ID, valid port, and duration of 1–3600 seconds.")
     if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
         parser.error("Use macOS, Linux or WSL for the dashboard.")
-    files = {f"/{name}": (ASSETS / name).read_bytes() for name in ("index.html", "dashboard.css", "dashboard.js")}
+    files = {f"/{name}": (ASSETS / name).read_bytes() for name in ("index.html", "dashboard.css", "network.js", "dashboard.js")}
 
     if args.controls and not sys.stdin.isatty():
         parser.error("Dashboard controls require an interactive terminal.")

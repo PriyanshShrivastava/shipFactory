@@ -11,7 +11,7 @@ import sys
 import tempfile
 import uuid
 
-from . import cancellation, offline, live, providers, policy
+from . import cancellation, offline, live, providers, policy, telemetry
 
 STAGES = {
     "INTAKE": "Coordinator", "BRD": "Business Analyst", "PRD": "Product Manager",
@@ -159,7 +159,8 @@ def advance(folder, state):
                 save(folder, state)
                 decisions.clear()  # Later checks must never mutate an exported decision.
             backend = live if real else offline
-            body, passed = backend.respond(stage, state, folder / "project")
+            with telemetry.observe(state["events"], actor, stage):
+                body, passed = backend.respond(stage, state, folder / "project")
             if real:
                 record_transfers(state, stage)
             cancellation.check()
@@ -197,6 +198,7 @@ def advance(folder, state):
             state["status"] = "fix_limit"
             event(state, "fix_limit", "Coordinator", stage)
             return
+        event(state, "repair requested", "Coordinator", stage)
         state["repair_source"] = stage
         state["fixes"] += 1
         state["next"] = "DEVELOPMENT"
@@ -322,8 +324,9 @@ def execute(folder, command, gate=None, step=False, *, actor=None, capability=No
                         event(state, f"permission {checked}: {result or 'allowed'}", "Coordinator", "publish")
                     try:
                         with policy.enforce(state, "Coordinator", audit_publish):
-                            state["pr_url"] = live.publish(folder / "project", state)
-                    except policy.Denied:
+                            with telemetry.observe(state["events"], "Coordinator", "publish"):
+                                state["pr_url"] = telemetry.measure("publication", live.publish, folder / "project", state)
+                    except (ValueError, OSError, subprocess.TimeoutExpired):
                         save(folder, state)
                         raise
                     event(state, "approved", "Human", gate)

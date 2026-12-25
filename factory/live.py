@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import tempfile
 
-from . import cancellation, guardrails, policy, providers
+from . import cancellation, guardrails, policy, providers, telemetry
 
 SKILLS = Path(__file__).resolve().parents[1] / "plugins/shipfactory/skills"
 ROLES = {
@@ -325,7 +325,7 @@ def authorize_provider(state):
 
 def respond(stage, state, project):
     if stage == "INTAKE":
-        setup(project, state)
+        telemetry.measure("checkout", setup, project, state)
         state["parent"] = command(project, "git", "rev-parse", "HEAD")
         return state["task"], True
     verify(project, state)
@@ -335,7 +335,7 @@ def respond(stage, state, project):
         return f"Closes #{state['issue']}\n\nQA and review passed for tree {state['tree']}.", True
     evidence = ""
     if stage == "QA_REPORT":
-        code, evidence = test(project, state)
+        code, evidence = telemetry.measure("tests", test, project, state, succeeded=lambda result: result[0] == 0)
         state["artifacts"][f"TEST-{state['fixes']}.md"] = evidence
         if code:
             return evidence, False
@@ -347,7 +347,9 @@ def respond(stage, state, project):
             whitespace_ok = True
         except ValueError:
             whitespace_ok = False
-        results = guardrails.checks(state, patch, [path for path in paths if path], whitespace_ok)
+        results = telemetry.measure("guardrails", guardrails.checks, state, patch,
+                                    [path for path in paths if path], whitespace_ok,
+                                    succeeded=lambda checks: all(ok for ok, _ in checks.values()))
         evidence = guardrails.report(results)
         state["artifacts"]["GUARDRAILS.md"] = evidence
         if not all(passed for passed, _ in results.values()):
@@ -358,8 +360,9 @@ def respond(stage, state, project):
         from .context import record
         record(state, stage, prompt)
     authorize_provider(state)
-    answer = providers.generate(state["provider"], prompt, model=state.get("selected_model", state["model"]), timeout=state["timeout"],
-                                attempt_cents=state["step_cost"], budget_cents=state["step_cost"])
+    answer = telemetry.measure("provider", providers.generate, state["provider"], prompt,
+                               model=state.get("selected_model", state["model"]), timeout=state["timeout"],
+                               attempt_cents=state["step_cost"], budget_cents=state["step_cost"])
     # Record only inputs to calls that actually returned. Never log prompt contents.
     state["delivered"] = transfers
     if state.get("brainstorm") and stage in PLANNING_PROMPTS:
@@ -368,7 +371,7 @@ def respond(stage, state, project):
     if stage in {"DEVELOPMENT", "QA_REPORT", "REVIEW"}:
         answer = re.sub(r"^```(?:json)?\s*|\s*```$", "", answer.strip())
     if stage == "DEVELOPMENT":
-        return edits(project, state, answer), True
+        return telemetry.measure("edit", edits, project, state, answer), True
     if stage in {"QA_REPORT", "REVIEW"}:
         verdict = json.loads(answer)
         if type(verdict["passed"]) is not bool or not isinstance(verdict["report"], str) or not verdict["report"].strip():
