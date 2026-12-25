@@ -32,7 +32,7 @@ def review_repository(target, agent):
 
 
 def main():
-    from factory import dashboard, preview
+    from factory import dashboard, history, preview
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command")
@@ -43,6 +43,7 @@ def main():
     providers.register(commands)
     preview.register(commands)
     dashboard.register(commands)
+    history.register(commands)
     commands.add_parser("demo", help="Show a filled-in example plan")
     share = commands.add_parser("share", help="Print a sanitized Markdown run card")
     share.add_argument("id")
@@ -73,6 +74,8 @@ def main():
             parser.error(str(error))
         if args is None:
             return
+    if args.command == "history":
+        return history.dispatch(args, parser)
     if args.command == "share":
         from factory.share import show
         return show(args.id, args.public_pr)
