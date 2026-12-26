@@ -26,6 +26,8 @@ def register(commands):
     parser.add_argument("--timeout", type=int, default=30)
     parser.add_argument("--approve-spend", action="store_true", help="Authorize one aggregate ranking request")
     parser.add_argument("--policy", type=Path)
+    parser.add_argument("--skip-skill", action="append", default=[], choices=sorted(controls.skill_catalog()),
+                        help="Omit one audit control for this invocation (repeatable)")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--seconds", type=int, default=900)
     parser.add_argument("--no-dashboard", action="store_true", help="Export and exit without a listener")
@@ -136,6 +138,8 @@ def scan(target, args, view, update):
 
     if not allowed(()) or os.getenv("SHIPFACTORY_KILL_SWITCH") == "1":
         raise PermissionError
+    if set(args.skip_skill) == set(controls.skill_catalog()):
+        raise ValueError("Choose at least one control.")
     record(view, "Auditor", "Workspace discovery allowed")
     update()
     fd = os.open(target, controls.DIRECTORY)
@@ -153,9 +157,10 @@ def scan(target, args, view, update):
             if not allowed(parts):
                 view["skipped"]["denied"] += 1
                 continue
-            repo = controls.inspect_repo(fd, parts, number, allowed, view["skipped"])
+            repo = controls.inspect_repo(fd, parts, number, allowed, view["skipped"], args.skip_skill)
             view["repositories"].append(repo)
-            record(view, "Auditor", f"{repo['id']} controls recorded")
+            for row in repo["checks"]:
+                record(view, "Auditor", f"{repo['id']} · {row['skill']} v{row['version']} · {row['status']}")
             update()
     finally:
         os.close(fd)
@@ -187,7 +192,7 @@ def report(view):
         for item in repo["dependencies"]:
             lines.append(f"- {item['ecosystem']} · {item['manifest']} · {item['lock'] or 'No lock observed'}")
         for row in repo["checks"]:
-            lines += ["", f"### {row['title']} · {row['status']} · {row['severity']}", row["evidence"]]
+            lines += ["", f"### {row['title']} · {row['status']} · {row['severity']}", f"{row['skill']} v{row['version']} · 0 model tokens", row["evidence"]]
             if row["status"] == "Review":
                 lines.extend([row["impact"], row["guidance"]])
     lines += ["", "## Activity"]

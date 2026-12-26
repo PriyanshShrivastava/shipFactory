@@ -39,6 +39,13 @@ CONTROLS = {
 }
 
 
+def skill_catalog():
+    """Public metadata for the workspace CLI and the optional delivery registry."""
+    return {f"audit-{code}": dict(title=entry[0], version=1, stages=["AUDIT"],
+                                  kind="control", capability="read", tokens=0)
+            for code, entry in CONTROLS.items()}
+
+
 @contextmanager
 def descend(root, parts):
     fd = os.dup(root)
@@ -118,7 +125,7 @@ class Unavailable(Exception):
     pass
 
 
-def inspect_repo(root, parts, number, allowed, skipped):
+def inspect_repo(root, parts, number, allowed, skipped, disabled=()):
     words = parts[-1].lower().split("-") if parts else []
     label = " ".join(words).title() if len(words) <= 3 and set(words) <= ROLES else ""
     repo = {"id": f"R{number:02}", "label": label, "checks": [], "dependencies": []}
@@ -180,6 +187,7 @@ def inspect_repo(root, parts, number, allowed, skipped):
         for index, name in enumerate(files, 1):
             source = inspect(".github/workflows/" + name, text=True)
             if source is None:
+                skipped["unreadable"] += 1
                 raise Unavailable
             if not re.search(r"^permissions[ \t]*:", source, re.M):
                 return "Review", f"Workflow {index} of {len(files)} lacks a top-level permissions declaration"
@@ -200,13 +208,19 @@ def inspect_repo(root, parts, number, allowed, skipped):
         "disclosure": lambda: presence(["SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md"]),
         "license": lambda: presence(["LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING"]),
     }
-    for code, probe in probes.items():
+    for skill, metadata in skill_catalog().items():
+        code = skill.removeprefix("audit-")
+        probe = probes[code]
         title, severity, impact, guidance = CONTROLS[code]
         try:
-            status, evidence = probe()
+            if skill in disabled:
+                status, evidence = "Skipped", "Disabled for this audit"
+            else:
+                status, evidence = probe()
         except Unavailable:
             status, evidence = "Skipped", "Access restricted or input outside safe limits"
-        repo["checks"].append(dict(code=code, title=title, status=status, evidence=evidence,
+        repo["checks"].append(dict(code=code, skill=skill, version=metadata["version"],
+                                   title=title, status=status, evidence=evidence,
                                    severity=severity if status == "Review" else "Info",
                                    impact=impact, guidance=guidance))
     return repo

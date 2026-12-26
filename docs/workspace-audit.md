@@ -24,6 +24,12 @@ The auditor reads the current working copy, including local changes. It never in
 
 Discovery allows up to 32 checkouts, 16 directory levels, 8,192 scanned directories, 2,048 queued paths, 4,096 names per discovery folder and 15 seconds between directory checks. Control checks allow 60 seconds between repositories, 64 workflow directory entries and at most 128 KiB per inspected text file. Symlinked and multiply linked files are refused. A partial inventory or empty selection returns exit code 1 after the dashboard closes. Configuration errors return 2.
 
+## Audit skills
+
+Each control is a versioned, local read-only skill. Expand the evidence to see its identifier, version and result. The activity log records each decision by repository. Checks use zero model tokens. Optional provider ranking is shown separately. The shared `skills` command lists these controls when the delivery registry is installed.
+
+To narrow a run, repeat `--skip-skill` with a control ID from `./shipfactory audit --help`. For example, `./shipfactory --audit ../projects --skip-skill audit-license` omits license inspection. Disabled controls remain visible as skipped and do not contribute to prioritization. Keep at least one control enabled. The flag cannot disable delivery gates or override read restrictions.
+
 ## Provider and permission boundaries
 
 Offline is the default. For optional ranking, export the API credential in the shell using the [provider setup](../README.md#provider-setup-and-diagnostics). Never enter a key at the model prompt.

@@ -203,3 +203,16 @@ class Audit(unittest.TestCase):
         with self.assertRaises(OSError):
             audit.export(self.scan())
         self.assertEqual(list(self.root.glob("audit-*")), [])
+
+    def test_catalog_drives_controls_and_records_skips(self):
+        (self.backend / "LICENSE").symlink_to(self.home / "outside")
+        view = self.scan("--skip-skill", "audit-license")
+        checks = view["repositories"][0]["checks"]
+        self.assertEqual({row["skill"] for row in checks}, set(audit.controls.skill_catalog()))
+        self.assertEqual(view["phase"], "Complete")
+        self.assertEqual(view["skipped"], {})
+        self.assertEqual(checks[-1]["evidence"], "Disabled for this audit")
+        self.assertIn("audit-license v1 · Skipped", json.dumps(view["events"], ensure_ascii=False))
+        self.assertIn("audit-license v1 · 0 model tokens", audit.report(view))
+        with self.assertRaises(ValueError):
+            self.scan(*(flag for name in audit.controls.skill_catalog() for flag in ("--skip-skill", name)))

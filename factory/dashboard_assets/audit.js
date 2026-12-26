@@ -18,7 +18,8 @@ function evidence() {
       const heading = el("summary", row.title);
       heading.append(el("span", repo.id), el("span",
         row.status === "Review" ? row.severity + " · Review" : row.status, row.status));
-      item.append(heading, el("p", row.evidence));
+      item.append(heading, el("p", row.skill + " v" + row.version + " · Local check · 0 model tokens", "skill"),
+        el("p", row.evidence));
       if (row.status === "Review") item.append(el("p", row.impact), el("p", row.guidance));
       const rank = view.ranking.indexOf(row.code);
       items.push({item, key:repo.id + row.code, rank:rank < 0 ? 99 : rank});
