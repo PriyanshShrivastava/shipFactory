@@ -11,7 +11,7 @@ import sys
 import tempfile
 import uuid
 
-from . import cancellation, offline, live, providers, policy, telemetry
+from . import cancellation, offline, live, providers, policy, skills, telemetry
 
 STAGES = {
     "INTAKE": "Coordinator", "BRD": "Business Analyst", "PRD": "Product Manager",
@@ -154,18 +154,39 @@ def advance(folder, state):
             decisions[key] = state["events"][-1]
             decisions[key]["occurrences"] = 1
 
+    def log_skill(row, outcome):
+        event(state, "skill", actor, stage)
+        state["events"][-1].update(row, outcome=outcome)
+
     try:
+        guidance, selection = None, []
         with policy.enforce(state, actor, audit):
             if real:
                 live.preflight(state, stage)
+                if stage in skills.ROLES:
+                    guidance, selection = skills.prepare(state, stage)
+                    for row in selection:
+                        log_skill(row, row["outcome"])
                 # Reserve before dispatch. A timeout or crash can still incur a charge.
                 state["spent"] += cost
                 event(state, "reserved", actor, stage, cost)
                 save(folder, state)
                 decisions.clear()  # Later checks must never mutate an exported decision.
-            backend = live if real else offline
-            with telemetry.observe(state["events"], actor, stage):
-                body, passed = backend.respond(stage, state, folder / "project")
+            start = len(state["events"])
+            try:
+                with telemetry.observe(state["events"], actor, stage):
+                    if real:
+                        body, passed = live.respond(stage, state, folder / "project", guidance)
+                    else:
+                        body, passed = offline.respond(stage, state, folder / "project")
+            finally:
+                # A role may stop on a failed test before its prompt is ever sent.
+                if selection:
+                    returned = any(e.get("tool") == "provider" and e.get("outcome") == "success"
+                                   for e in state["events"][start:])
+                    for row in selection:
+                        if row["outcome"] == "prepared":
+                            log_skill(row, "sent" if returned else "interrupted")
             if real:
                 record_transfers(state, stage)
             cancellation.check()
@@ -442,6 +463,8 @@ def dispatch(args, parser):
         parser.error("Use a local runs directory.")
     try:
         if args.command == "run":
+            if not args.task and (args.skill_pack or args.skill_sha256 or args.skip_skill):
+                parser.error("Skill options require a live task.")
             if not args.task and (args.repo or args.github or args.test or args.provider != "auto" or args.model):
                 parser.error("Provide --task for live runs.")
             if args.task is None and args.issue is None:

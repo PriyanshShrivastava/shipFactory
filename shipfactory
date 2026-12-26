@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 
-from factory import providers
+from factory import providers, skills
 
 ROOT = Path(__file__).resolve().parent
 TEMPLATE = ROOT / "plugins/shipfactory/skills/plan/delivery-plan.md"
@@ -37,6 +37,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command")
     idea = commands.add_parser("idea", help="Guide a new idea through discovery or delivery (also --idea)")
+    skills.register(commands)
+    skills.options(idea)
     idea.add_argument("brief", nargs="?")
     inspect = commands.add_parser("inspect", help="Guided repository review (also --review)")
     inspect.add_argument("repo", nargs="?", type=Path)
@@ -82,6 +84,8 @@ def main():
     if args.command == "share":
         from factory.share import show
         return show(args.id, args.public_pr)
+    if args.command == "skills":
+        return skills.dispatch(args, parser)
     if args.command in engine.COMMANDS:
         return engine.dispatch(args, parser)
 

@@ -171,6 +171,9 @@ def start(parser, args):
             return None
         else:
             print("Choose yes, once, change, settings or no.")
+    for option in ("skill_pack", "skill_sha256", "skip_skill"):
+        if hasattr(args, option):
+            setattr(run, option, getattr(args, option))
     run.task = brief
     run.guided = mode
     run.approve_spend = True

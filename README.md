@@ -208,6 +208,22 @@ The demo shows a completed example. The `plan` command prints a worksheet you ca
 - **Codex / ChatGPT desktop** — Open the clone as a project, then install **ShipFactory** from the repo marketplace in Plugins. Ask Codex to use the ShipFactory plan skill with your issue or idea. [OpenAI plugin documentation](https://developers.openai.com/plugins/build/plugins)
 - **Claude Code** — From the clone, run `claude --plugin-dir "$PWD/plugins/shipfactory"`, then invoke `/shipfactory:plan` with your issue or idea. Use the absolute plugin path to load it while working in a different repository. [Claude Code plugin documentation](https://code.claude.com/docs/en/plugins)
 
+## Inspect and configure skills
+
+List registered roles and checklists or preview a selection offline. No API key, model call or project checkout is needed.
+
+```sh
+./shipfactory skills
+./shipfactory skills --stage qa_report --task "Verify API pagination and retry behavior"
+./shipfactory skills --stage development --task "Refactor shared billing rules" --json
+```
+
+Development, test planning, QA and review add up to three relevant checklists within 480 UTF-8 bytes per request. They share the existing provider call. Run `./shipfactory dashboard RUN_ID` and choose **Telemetry → Skills** to inspect role, stage, version, selection reason and estimated additional input tokens. A sent checklist records guidance. Test results and evidence establish whether the change passed.
+
+Use `--skip-skill ID` on a live `run` or `--idea` to omit an optional checklist. See [routing, permissions and pinned local packs](docs/skill-registry.md) and the [example QA pack](examples/qa-skills.json). The registry lists local audit controls when the workspace audit module is installed.
+
+![Filtered skill activity from a synthetic QA run](docs/skill-activity.png)
+
 ## Delivery skills
 
 Both plugin hosts discover the same [skills directory](plugins/shipfactory/skills). Select a skill by its short description, then load only that skill's instructions. For example, ask for `factory-ba` with an issue or invoke `/shipfactory:factory-qa` with a revision and acceptance criteria.
