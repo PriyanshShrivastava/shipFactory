@@ -90,7 +90,9 @@ function createNetwork(selectActor) {
       active === focus && ["Paused", "Blocked", "Cancelled"].includes(status) ? view.next : attempt?.stage;
     const activity = focus === "Coordinator" && selected && attempt ? states.get(attempt.stage) :
       buttons.get(focus)?.dataset.state || "—";
-    focusText = focus === "Human" && waiting && view.gate ? "Review " + view.gate.toUpperCase() + " in your terminal" :
+    const reviewHere = view?.actions && ["idea", "prd", "design", "architecture", "sprint"].includes(view.gate);
+    focusText = focus === "Human" && waiting && view.gate ?
+      (reviewHere ? "Open Stage review to decide" : "Review " + view.gate.toUpperCase() + " in your terminal") :
       [stageNames[stage], activity].filter(Boolean).join(" · ");
     focusStart = running && !replay && focus === active ? current.started : null;
     if (attempt?.ended && attempt.stage === stage && !focusStart) {

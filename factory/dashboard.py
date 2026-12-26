@@ -210,7 +210,7 @@ def project_state(state):
         "estimated_input_tokens": estimated_tokens(state.get("usage")),
         "executions": executions(events),
         "permissions": role_permissions(state),
-        "timeout": count(state.get("timeout")),
+        "timeout": count(state.get("timeout")), "step_cost": count(state.get("step_cost")),
         "brainstorm": state.get("brainstorm") is True,
         "guided": state.get("guided") in ("build", "brainstorm"),
     }

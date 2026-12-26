@@ -125,7 +125,10 @@ function createReader() {
       answer:"Set or replace your direction above the original document. Review it again before approving. No provider call.",
       reject:"Send feedback to the author and regenerate this step using one stage allowance. Earlier approvals stay in place."};
     text("decision-title", names[action] + " · " + titles[stage]);
-    text("consequence", copy[action] + (doc.limited ? " Some content is hidden. Check the local original." : ""));
+    const budget = ["approve", "reject"].includes(action) && view.budget != null && view.spent != null ?
+      " Remaining allowance " + cents(Math.max(0, view.budget - view.spent)) +
+      (view.step_cost != null ? " · " + cents(view.step_cost) + " reserved per stage." : ".") : "";
+    text("consequence", copy[action] + budget + (doc.limited ? " Some content is hidden. Check the local original." : ""));
     byId("revision-label").hidden = byId("length").hidden = !revision;
     byId("revision-label").querySelector("span").textContent =
       {answer:"Answers or direction", revise:"Replacement document", reject:"Requested changes"}[action] || "";
