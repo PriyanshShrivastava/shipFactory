@@ -210,13 +210,13 @@ def project_state(state):
         "estimated_input_tokens": estimated_tokens(state.get("usage")),
         "executions": executions(events),
         "permissions": role_permissions(state),
-        "timeout": count(state.get("timeout")),
+        "timeout": count(state.get("timeout")), "step_cost": count(state.get("step_cost")),
         "brainstorm": state.get("brainstorm") is True,
         "guided": state.get("guided") in ("build", "brainstorm"),
     }
 
 
-def read_state(run_id):
+def checkpoint(run_id):
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     descriptor = os.open(".", directory_flags)
     try:
@@ -232,17 +232,21 @@ def read_state(run_id):
             payload = stream.read(STATE_LIMIT + 1)
             if len(payload) > STATE_LIMIT:
                 raise ValueError("Checkpoint exceeds limits.")
-            view = project_state(json.loads(payload))
-            view["run_id"] = run_id
-            return view
+            return json.loads(payload)
     finally:
         os.close(descriptor)
 
 
+def read_state(run_id):
+    view = project_state(checkpoint(run_id))
+    view["run_id"] = run_id
+    return view
+
+
 def register(commands):
-    parser = commands.add_parser("dashboard", help="Inspect a local run in a read-only browser dashboard")
+    parser = commands.add_parser("dashboard", help="Inspect a local run in a browser (read-only by default)")
     parser.add_argument("id")
-    parser.add_argument("--controls", action="store_true", help="Accept requests with local terminal confirmation")
+    parser.add_argument("--controls", action="store_true", help="Enable terminal requests and optional browser pairing for planning reviews")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--seconds", type=int, default=900)
 
@@ -252,7 +256,7 @@ def dispatch(args, parser):
         parser.error("Use a 12-character run ID, valid port, and duration of 1–3600 seconds.")
     if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
         parser.error("Use macOS, Linux or WSL for the dashboard.")
-    files = {f"/{name}": (ASSETS / name).read_bytes() for name in ("index.html", "dashboard.css", "network.js", "dashboard.js")}
+    files = {f"/{name}": (ASSETS / name).read_bytes() for name in ("index.html", "dashboard.css", "network.js", "dashboard.js", "review.js", "review.css")}
 
     if args.controls and not sys.stdin.isatty():
         parser.error("Dashboard controls require an interactive terminal.")
@@ -271,9 +275,10 @@ def dispatch(args, parser):
         with ThreadPoolExecutor(max_workers=1) as pool:
             if args.controls:
                 from .dashboard_actions import Controls
-                controls = Controls(args.id, read_state, pool)
+                controls = Controls(args.id, read_state, pool, checkpoint)
             with preview.serve(files, args.port, snapshot=snapshot,
-                               submit=controls.submit if controls else None) as server:
+                               submit=controls.submit if controls else None,
+                               review=controls.review if controls else None) as server:
                 print(f"Dashboard http://127.0.0.1:{server.server_port}/", flush=True)
                 deadline = time.monotonic() + args.seconds
                 while time.monotonic() < deadline:

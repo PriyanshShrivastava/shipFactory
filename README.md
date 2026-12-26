@@ -35,7 +35,7 @@ Check the proposed provider, model and allowance before starting.
 
 Choose **settings** in the idea menu or at confirmation to select a signed-in CLI, a compatible local server or an API with [environment credentials](#provider-setup-and-diagnostics). Enter the model identifier for API and local servers. Keep credentials out of the answers. Set the total allowance, per-stage estimate and timeout, then optionally select a [version-2 policy](docs/run-policy.md). The validated policy is copied into this run and survives resume. The example policy deliberately pauses before inference. Use the permissions dashboard to see the decision. A blank policy choice uses the standard gates without additional role restrictions.
 
-For live work, confirm the provider and estimated allowance. Review requirements, product scope, design, architecture and sprint in order. Approve, replace the document, or send feedback to the author. At sprint approval choose Python, Node or a trusted test command. Inspect the patch before agreeing to run project code. Press Enter at a decision to stop, then use **continue** with the printed run ID. Follow progress in another terminal with `./shipfactory dashboard RUN_ID`.
+For live work, confirm the provider and estimated allowance. Review requirements, product scope, design, architecture and sprint in order. Approve, replace the document, or send feedback to the author. At sprint approval choose Python, Node or a trusted test command. Inspect the patch before agreeing to run project code. Press Enter at a decision to stop, then use **continue** with the printed run ID. Follow progress in another terminal with `./shipfactory dashboard RUN_ID`. To read and edit plans in the browser, add `--controls` and choose **Connect browser**.
 
 Guided projects use a generated local tracking number and isolated branch. They need no GitHub issue. Test and review evidence stays in the run folder. Use the explicit `run` command for a GitHub draft PR, automation or an existing checkout.
 
@@ -155,7 +155,19 @@ For a key-free demo, run `./shipfactory run --fail-once`. Open its dashboard, th
 
 Use **Handoffs** for recorded exchanges between roles, **Executions** for individual attempts and timing, and **Permissions** for role policy and decisions. Search for a capability such as `handoff` to see recorded permission decisions. The budget panel shows estimated input tokens when usage data is available. The merge screenshot includes synthetic permission and handoff events.
 
-For local actions, start `./shipfactory dashboard RUN_ID --controls` in an interactive terminal. At a waiting checkpoint, request a planning approval or revision, cancel the run or revoke a scoped permission. Confirm the exact action in that terminal within 45 seconds. A planning approval or rejection may trigger provider calls against the existing allowance. Execution of tests, publication, merge and deployment keep their separate CLI gates. [Control walkthrough and screenshot](docs/run-dashboard.md#local-controls)
+### Review plans in the browser
+
+Press Enter at the current decision to leave the guided prompt. From the directory where you started the run, use a terminal with the same provider login or exported key. Replace `RUN_ID` with the printed ID.
+
+```sh
+./shipfactory dashboard RUN_ID --controls
+```
+
+Open the printed local URL. Choose **Review step → Connect browser** and type the six characters shown in your tab into that terminal within 45 seconds. Select an earlier stage to read it or **Current step** to decide. On guided plans, **Revise** replaces the draft, **Answer** adds direction, **Reject** requests a new draft and **Approve** advances the run. Confirm the decision in the browser. Approval and rejection can use the existing provider allowance. **Lock browser** clears the displayed document.
+
+Tests, publication, merge and deployment keep their separate CLI gates. Cancellation and permission revocation still require terminal confirmation. [See the controls and privacy guide](docs/run-dashboard.md#local-controls).
+
+![Stage review with a synthetic sprint plan](docs/stage-review.png)
 
 The default server reads one local checkpoint and packaged assets. Browser export contains allowlisted metadata. See the [dashboard guide](docs/run-dashboard.md) for the permissions matrix, limits and browser smoke test.
 
@@ -348,7 +360,7 @@ echo "Build a local lesson fee calculator for tutors with Python unittest covera
 ./shipfactory dashboard RUN_ID
 ```
 
-Keep the browser open and use a second terminal in the same directory for approvals. Follow each printed command. The gates are **idea → PRD → design → architecture → sprint and remaining budget → test → publication (GitHub only) → merge → deploy**. Sprint approval starts test planning and development. Inspect the patch before authorizing test execution. Merge and deployment remain manual.
+Use [browser review](#review-plans-in-the-browser) for planning decisions or follow the printed terminal commands in the same directory. The gates are **idea → PRD → design → architecture → sprint and remaining budget → test → publication (GitHub only) → merge → deploy**. Sprint approval starts test planning and development. Inspect the patch before authorizing test execution. Merge and deployment remain manual.
 
 ![Synthetic local run at sprint approval](docs/brainstorm.png)
 
