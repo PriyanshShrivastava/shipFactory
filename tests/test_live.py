@@ -167,3 +167,59 @@ class Dispatch(unittest.TestCase):
             self.assertEqual(state["gate"], "merge")
             self.assertIn("Exit 0", state["artifacts"]["QA_REPORT.md"])
             self.assertIn("PR_READY.md", state["artifacts"])
+
+    def test_long_generated_documents_resume_and_approve_with_bounded_handoffs(self):
+        self.state.update(brainstorm=True, guided="build")
+        engine.save(self.folder, self.state)
+        document = "Opening" + "x" * 1400 + "interior-only" + "y" * 900 + "Closing"
+        with patch.object(live.providers, "generate", return_value=document) as generate:
+            engine.execute(self.folder, "run")
+            state = engine.execute(self.folder, "resume")
+            self.assertEqual(state["gate"], "idea")
+            self.assertEqual(generate.call_count, 1)
+            for gate in ("idea", "prd", "design", "architecture"):
+                state = engine.execute(self.folder, "approve", gate)
+                prompt = generate.call_args.args[1]
+                self.assertIn("Opening", prompt)
+                self.assertIn("Closing", prompt)
+                self.assertNotIn("interior-only", prompt)
+            self.assertEqual(generate.call_count, 5)
+            self.assertEqual(state["gate"], "sprint")
+            self.assertEqual((self.folder / "BRD.md").read_text(), document)
+            transfers = [e["characters"] for e in state["events"] if e["event"] == "handoff"]
+            self.assertEqual(set(transfers), {1800})
+            with self.assertRaises(ValueError):
+                engine.execute(self.folder, "approve", "sprint")
+            self.assertEqual(generate.call_count, 5)
+
+    def test_direction_is_versioned_free_and_included_before_excerpt(self):
+        self.state.update(brainstorm=True, guided="brainstorm")
+        engine.save(self.folder, self.state)
+        document = "## Human direction\nProvider text\n\n" + "z" * 2327
+        with patch.object(live.providers, "generate", return_value=document) as generate:
+            initial = engine.execute(self.folder, "run")
+            for invalid in ("", "x" * 1101, "password=synthetic", "bad\x1b"):
+                with self.assertRaises(ValueError):
+                    engine.execute(self.folder, "answer", "idea", revision=invalid)
+            engine.execute(self.folder, "answer", "idea", revision="First selection")
+            answer = "a" * 1080 + "Final selection"
+            state = engine.execute(self.folder, "answer", "idea", revision=answer)
+            self.assertEqual(state["gate"], "idea")
+            self.assertEqual(state["spent"], initial["spent"])
+            self.assertEqual(generate.call_count, 1)
+            self.assertEqual(state["artifacts"]["revision-1-BRD.md"], document)
+            self.assertTrue(state["artifacts"]["BRD.md"].endswith(document))
+            self.assertNotIn("First selection", state["artifacts"]["BRD.md"])
+            state = engine.execute(self.folder, "approve", "idea")
+            self.assertIn(answer, generate.call_args.args[1])
+            self.assertNotIn(answer, json.dumps(state["events"]))
+            self.assertEqual(state["gate"], "prd")
+            self.assertEqual(generate.call_count, 2)
+
+    def test_handoff_boundary(self):
+        for size in (1799, 1800, 1801, 10000):
+            text = "A" * (size - 1) + "Ω"
+            excerpt = live.handoff_text(text)
+            self.assertEqual(len(excerpt), min(size, 1800))
+            self.assertTrue(excerpt.endswith("Ω"))
+            self.assertEqual(text == excerpt, size <= 1800)

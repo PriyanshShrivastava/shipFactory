@@ -315,7 +315,11 @@ Keep the browser open and use a second terminal in the same directory for approv
 
 ![Synthetic local run at sprint approval](docs/brainstorm.png)
 
-At any of the first five gates, replace the current document with `./shipfactory revise RUN_ID GATE < edited.md` using the printed lowercase gate name. The engine saves the previous version and stays at the gate. Keep revisions within 1,800 characters to fit role handoffs. Shorten longer generated plans before approval. Revisions cost zero model calls. Use cancel to abandon a plan.
+At any of the first five gates, replace the current document with `./shipfactory revise RUN_ID GATE < edited.md` using the printed lowercase gate name. The engine saves the previous version and stays at the gate. Keep manual replacements within 1,800 characters. Revisions cost zero model calls. Use cancel to abandon a plan.
+
+**Reviewing a long plan** works on existing runs too. Use `./shipfactory resume RUN_ID --interactive` from the original working directory. Approving preserves the whole plan locally. Each downstream role that receives a plan gets up to 1,800 characters per document. Longer plans keep the first 1,200 characters and the ending with a marker for omitted material. In guided review, choose **preview** to inspect this excerpt before approval.
+
+Use **answer** at any guided planning gate to add answers to open questions or specify a direction. Enter one line of up to 1,100 characters without credentials. Your direction appears first, so it fits in the excerpt. Using **answer** again replaces that direction. This saves a local revision and returns to the same gate without calling a provider. Review and **approve** separately to start the next stage. If a critical constraint is in the omitted middle, restate it in your direction or **revise** the document before continuing.
 
 To send a document back to its author, pipe the requested changes to `./shipfactory reject RUN_ID GATE`. For example, `echo "Limit the MVP to offline use" | ./shipfactory reject RUN_ID prd` archives the rejected version, reruns Product using the approved brief and your feedback, and pauses again at PRD approval. Each rejection uses one new stage allowance. Earlier approvals stay in place. The run accepts up to 50 revisions or rejections.
 
