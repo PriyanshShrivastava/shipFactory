@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Workspace audit · ShipFactory</title>
+<link rel="stylesheet" href="/audit.css">
+<script src="/audit.js" defer></script>
+</head>
+<body>
+<header><div class="wrap bar">
+  <strong><svg viewBox="0 0 30 30" width="29" height="29" aria-hidden="true"><path d="M2 14 15 7l13 7-13 7zM2 20l13 7 13-7M2 8l13-6 13 6" fill="none" stroke="currentColor" stroke-width="2.7"/></svg> ShipFactory</strong>
+  <span id="connection" role="status">Connecting…</span>
+  <a href="/snapshot.json" download="audit.json">Download JSON ↓</a>
+</div></header>
+<main class="wrap">
+<div class="bar intro"><h1>Workspace audit</h1><span id="phase"></span></div>
+<p id="summary" aria-live="polite">Waiting for local inventory…</p>
+<div class="layout">
+<section>
+<div class="bar"><h2>Control coverage</h2><span class="legend">Select a result to see evidence</span></div>
+<div id="matrix"></div>
+<p id="skips"></p>
+<div class="bar tools">
+  <h2>Evidence</h2>
+  <label>Project <select id="project"><option value="">All</option></select></label>
+  <label>Result <select id="status"><option value="">All</option><option selected>Review</option><option>Observed</option><option>Unknown</option><option>Skipped</option></select></label>
+</div>
+<div id="evidence"></div>
+<h2>Dependencies</h2>
+<div id="packages"></div>
+</section>
+<aside>
+<h2>Activity <small>UTC</small></h2>
+<ol id="activity"></ol>
+<h2>Prioritization</h2><div id="usage"></div>
+<h2>Permissions</h2><div id="permissions"></div>
+</aside>
+</div>
+<footer>Read-only working copy review. Root signals do not establish security or compliance. Check inherited policies and job overrides manually.</footer>
+</main>
+</body></html>

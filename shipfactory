@@ -32,7 +32,7 @@ def review_repository(target, agent):
 
 
 def main():
-    from factory import dashboard, history, preview
+    from factory import audit, dashboard, history, preview
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command")
@@ -42,6 +42,7 @@ def main():
     idea.add_argument("brief", nargs="?")
     inspect = commands.add_parser("inspect", help="Guided repository review (also --review)")
     inspect.add_argument("repo", nargs="?", type=Path)
+    audit.register(commands)
     providers.register(commands)
     preview.register(commands)
     dashboard.register(commands)
@@ -63,8 +64,8 @@ def main():
     from factory import engine
     engine.register(commands)
     argv = sys.argv[1:]
-    if argv and argv[0] in {"--idea", "--review"}:
-        argv[0] = {"--idea": "idea", "--review": "inspect"}[argv[0]]
+    if argv and argv[0] in {"--idea", "--review", "--audit"}:
+        argv[0] = {"--idea": "idea", "--review": "inspect", "--audit": "audit"}[argv[0]]
     args = parser.parse_args(argv)
     if args.command in {None, "idea", "inspect"}:
         from factory import guided
@@ -76,6 +77,8 @@ def main():
             parser.error(str(error))
         if args is None:
             return
+    if args.command == "audit":
+        return audit.dispatch(args, parser)
     if args.command == "history":
         return history.dispatch(args, parser)
     if args.command == "share":
