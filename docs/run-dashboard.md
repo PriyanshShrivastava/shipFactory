@@ -7,7 +7,7 @@ Run from the directory that owns the run checkpoint. Copy the printed run ID, th
 ./shipfactory dashboard RUN_ID
 ```
 
-Open the printed loopback URL. The page streams recorded stage outcomes and the next approval. Filter events by search, actor, event type or severity. The JSON export contains the same allowlisted view as the page. Expand **Run controls in your terminal** to see the checkpoint instructions and available commands. Choose one in the original working directory. A rejection reads feedback.md and a manual revision reads edited.md. The default browser view never submits actions. The export includes the local run ID. A browser refresh or export does not advance the run.
+Open the printed loopback URL. The page streams recorded stage outcomes and the next approval. Filter events by search, actor, event type or severity. The JSON export contains the allowlisted run summary and events. Private stage documents stay out of exports. Expand **Run controls in your terminal** to see the checkpoint instructions and available commands. Choose one in the original working directory. A rejection reads feedback.md and a manual revision reads edited.md. The default browser view never submits actions. The export includes the local run ID. A browser refresh or export does not advance the run.
 
 | Permission | Scope |
 | --- | --- |
@@ -76,18 +76,31 @@ The smoke test uses a disposable offline run with a real failed test and repair.
 
 ## Local controls
 
-Start `./shipfactory dashboard RUN_ID --controls` from the original working directory in a dedicated interactive terminal. The default command stays read-only. Control mode adds a loopback-only action endpoint for that run. It checks the origin and host, expects JSON with a dashboard header, limits the payload to 1 KiB and accepts one pending request at a time.
+The default dashboard shows the latest attempt for each recorded step. Choose an agent or a stage for its outcome, input estimate when available and handoff count. **Review step** jumps to the current stage. **Executions** retains the attempt history. Refreshing the page never advances the run.
 
-![Local controls at the product approval gate](dashboard-controls.png)
+### Pair a tab for planning decisions
 
-1. Read the document in the local run folder. Select the relevant action in the browser.
-2. Check the printed run ID and action. Type the exact confirmation into the dashboard terminal within 45 seconds. Press Enter to decline. A changed checkpoint requires a fresh request.
-3. For a revision, enter feedback in the terminal. A guided sprint approval also asks for a trusted test command. Keep credentials out of both. Check the audit log for the confirmation and resulting decision.
+1. Press Enter at the guided decision to leave it pending. Start `./shipfactory dashboard RUN_ID --controls` from the run's working directory in a trusted interactive terminal. Use the same provider login or exported key as the original run. Keep keys out of the browser.
+2. Open the printed loopback URL. Choose **Review step**, then **Connect browser**. Type the six characters shown in your tab into the dashboard terminal within 45 seconds. Press Enter to decline. Pair only a tab you control. Pairing gives this tab access to private planning documents and decisions that can consume the run allowance.
+3. Read the selected step and use **Current step** to return to the pending gate. Check the shorter downstream excerpt for long plans. The latest document for each stage is available. Raw patches and test logs stay in the run folder. Masking is a precaution. Keep secrets out of briefs, documents and feedback.
+4. Confirm each decision in the browser. The engine checks the run version and records the confirmation. A changed checkpoint requires a fresh decision. Leave the server running while work completes. The server defaults to 15 minutes. Set `--seconds 3600` for an hour.
+5. Choose **Lock browser** when done. Refreshing loses the in-memory pairing. A newly confirmed tab replaces the previous pairing. Close old tabs to remove previously displayed content. Stop the server with Ctrl+C.
 
-| Action | Scope |
+![Stage review using synthetic invoice data](stage-review.png)
+
+| Decision | Effect |
 | --- | --- |
-| Approve or request revision | Current planning gate. A revision requires a brainstorm or guided run. The engine may start subsequent roles under existing budget, timeout and permissions. |
-| Revoke | A registered role and one capability in a scoped run. No permission grants. |
-| Cancel | A waiting or paused run. Use the CLI to interrupt an active subprocess. |
+| Approve | Continue from the waiting planning gate. Guided sprint approval prepares Python unittest discovery or npm test. Use the terminal for a custom command. |
+| Revise | Replace the draft with up to 1,800 characters, retaining the previous version locally. No model call. |
+| Answer | Set or replace up to 1,100 characters of direction above the document. No model call. |
+| Reject | Send up to 1,800 characters of feedback to the author for regeneration under the existing stage allowance. |
 
-The server accepts no command text, feedback, provider keys or paths from the browser. Confirmed operations use the local engine and run lock. The dashboard makes no inference requests for rendering. Decisions can start work that continues past the server timeout. Keep the terminal open until the action completes. Test approval, remote publication, merge and deployment use the CLI.
+Editing, answers and regeneration require a brainstorm or guided plan. Approval can start subsequent roles under the run's budget, permissions and timeout. Inspect the patch before approving tests with `./shipfactory resume RUN_ID --interactive` on a guided run. Test execution, publication, merge and deployment still require their separate CLI steps.
+
+### Terminal-confirmed requests
+
+**Request a run action** retains terminal confirmation for cancellation of a waiting or paused run and scoped permission revocation. It also supports planning approval and rejection without pairing. Type the exact request in the terminal within 45 seconds. Press Enter to decline. Use the CLI to interrupt an active subprocess.
+
+Both POST routes require loopback, a matching origin and host, JSON and a dashboard header. Terminal requests are capped at 1 KiB and private requests at 8 KiB. Only one operation can be pending. The paired tab fetches one filtered document at a time, capped at 24,000 characters. The browser renders text without activating links, images or HTML. Private content and pairing values stay out of the event stream and telemetry exports. Viewing stages uses no inference. Use only on a trusted host and browser profile.
+
+For a synthetic browser exercise with Playwright and Chromium installed, run `python3 scripts/stage-review-smoke.py`. Optionally set `CHROMIUM_PATH` to the browser executable and `STAGE_SCREENSHOT` to a PNG destination. The script uses a disposable run and a stub provider.

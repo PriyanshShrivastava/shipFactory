@@ -1,0 +1,112 @@
+"""Optional desktop and mobile browser checks using only a temporary guided fixture."""
+import json
+import os
+from pathlib import Path
+import pty
+import re
+import subprocess
+import sys
+
+from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+from test_guided import CLI, GuidedIntake
+
+
+def smoke(page, url, terminal, folder):
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_default_timeout(7000)
+    page.goto(url, wait_until="domcontentloaded")
+    page.locator("#jump-review").click()
+    artifact = page.locator("#artifact")
+    assert "Connect" in artifact.inner_text()
+    page.locator("#pair").click()
+    prompt = page.locator("#pair-status")
+    prompt.wait_for()
+    code = re.search(r"Type ([a-f0-9]{6})", prompt.inner_text())[1]
+    os.write(terminal, (code + "\n").encode())
+    page.locator("#decision-bar .approve").wait_for()
+    assert "invoice" in artifact.inner_text()
+    assert "invoice" not in page.request.get(url + "snapshot.json").text()
+    second = page.context.new_page()
+    second.goto(url, wait_until="domcontentloaded")
+    second.locator("#artifact").wait_for(timeout=6000)
+    assert "invoice" not in second.locator("#artifact").inner_text()
+    second.close()
+    if os.getenv("STAGE_SCREENSHOT"):
+        page.locator("#review").screenshot(path=os.environ["STAGE_SCREENSHOT"])
+    page.locator('[data-stage="BRD"]').click()
+    artifact.get_by_text("[redacted]", exact=False).wait_for()
+    assert not artifact.locator("img").count() and "sentinel" not in artifact.inner_text()
+    assert not page.locator("#decision-bar button").count()
+    page.locator("#current").click()
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.locator("#decision-bar .approve").wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    for action, message, expected in [
+        ("revise", "Revised invoice view", "Revised invoice view"),
+        ("answer", "Start with PDFs", "Start with PDFs"),
+        ("reject", "Include acceptance tests", "Stage result"),
+    ]:
+        page.locator("#decision-bar ." + action).click()
+        page.locator("#revision").fill(message)
+        page.locator("#confirm").click()
+        artifact.get_by_text(expected, exact=False).wait_for()
+    page.locator("#decision-bar .approve").click()
+    page.locator("#suite").select_option("python")
+    page.locator("#confirm").click()
+    artifact.get_by_text("patch lines", exact=False).wait_for()
+    state = json.loads((folder / "state.json").read_text())
+    assert state["gate"] == "test" and not page.locator("#decision-bar button").count()
+    assert sum(e["event"] == "dashboard confirmation" for e in state["events"]) == 4
+    page.locator("#pair").click()
+    assert "patch lines" not in artifact.inner_text()
+    assert not errors, errors
+    print("Pairing, private documents, mobile layout, four decisions, test gate and lock passed.")
+
+
+def main():
+    fixture = GuidedIntake()
+    fixture.setUp()
+    master, slave = pty.openpty()
+    try:
+        fixture.cli("--idea", "Invoice tracker", answers="build\ny\n" + "approve\n" * 4 + "\n")
+        folder, = (fixture.root / ".factory/runs").iterdir()
+        checkpoint = folder / "state.json"
+        state = json.loads(checkpoint.read_text())
+        assert state["gate"] == "sprint"
+        state["artifacts"]["BRD.md"] = "<img src=x>\npassword=sentinel"
+        state["artifacts"]["SPRINT.md"] = """## Sprint 1 · Invoice tracker
+Help freelancers see which invoices need a follow-up before the end of the week.
+
+### Work planned
+1. **Create an invoice** with a client, due date and amount.
+2. **Flag overdue invoices** and sort them by days outstanding.
+3. **Verify the totals** with sample invoices in paid, due and overdue states.
+
+### Acceptance criteria
+- A paid invoice leaves the overdue list immediately.
+- The outstanding balance excludes paid invoices."""
+        checkpoint.write_text(json.dumps(state))
+        env = {"HOME": str(fixture.root), "PATH": str(fixture.root) + os.pathsep + os.environ["PATH"]}
+        proc = subprocess.Popen([sys.executable, CLI, "dashboard", folder.name, "--controls", "--seconds", "90"],
+                                cwd=fixture.root, env=env, stdin=slave, stdout=subprocess.PIPE, text=True)
+        try:
+            url = proc.stdout.readline().split()[1]
+            with sync_playwright() as pw:
+                browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+                page = browser.new_context(viewport={"width": 1280, "height": 950}).new_page()
+                smoke(page, url, master, folder)
+                browser.close()
+        finally:
+            proc.terminate()
+            proc.wait()
+    finally:
+        os.close(master)
+        os.close(slave)
+        fixture.doCleanups()
+
+
+if __name__ == "__main__":
+    main()
