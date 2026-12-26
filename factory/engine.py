@@ -11,7 +11,7 @@ import sys
 import tempfile
 import uuid
 
-from . import cancellation, offline, live, providers, policy, skills, telemetry
+from . import cancellation, offline, live, providers, policy, skills, telemetry, terminal
 
 STAGES = {
     "INTAKE": "Coordinator", "BRD": "Business Analyst", "PRD": "Product Manager",
@@ -547,9 +547,9 @@ def dispatch(args, parser):
                 break
             stage = next(name for name, value in (GATES | PLANNING).items() if value == gate)
             if gate == "merge":
-                print(state["artifacts"]["QA_REPORT.md"])
-                print(state["artifacts"]["REVIEW.md"])
-            print(state["artifacts"][stage + ".md"])
+                terminal.document("QA report", state["artifacts"]["QA_REPORT.md"])
+                terminal.document("Independent review", state["artifacts"]["REVIEW.md"])
+            terminal.document(f"{STAGES[stage]} · {gate.upper()} review", state["artifacts"][stage + ".md"])
             if state.get("guided") and gate in PLANNING.values():
                 from . import guided
                 options = {
@@ -564,7 +564,7 @@ def dispatch(args, parser):
                     choice = guided.choose(f"Review {gate}", options)
                     if choice != "preview":
                         break
-                    print(live.handoff_text(document))
+                    terminal.document("Downstream excerpt", live.handoff_text(document))
                 if not choice:
                     break
                 if choice != "approve":
