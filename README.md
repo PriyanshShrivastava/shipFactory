@@ -47,6 +47,19 @@ Guided projects use a generated local tracking number and isolated branch. They 
 
 Follow the approval commands printed at each checkpoint. Local runs share selected context with the chosen provider. To publish, replace `--repo ../my-app` with `--github owner/project` and use an open issue in that repository. See [live setup and gates](#run-a-real-task).
 
+### Read checkpoints in the terminal
+
+Interactive reviews wrap text to your terminal width and separate headings, lists, code and handoff previews. The built-in formatter needs no dependencies. For styled checkpoint rules and menus, enable Rich in a virtual environment.
+
+```sh
+python3 -m venv ~/.venvs/shipfactory
+source ~/.venvs/shipfactory/bin/activate
+python3 -m pip install 'rich>=13,<16'
+./shipfactory run --interactive --fail-once
+```
+
+Use `NO_COLOR=1` for the plain renderer. Redirected output retains Markdown without added styling. The formatter displays text only. It does not render external resources, change saved documents, advance gates or make provider calls.
+
 ### Try the offline exercise
 
 ```sh

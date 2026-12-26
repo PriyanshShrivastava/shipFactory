@@ -2,13 +2,11 @@
 import os
 from pathlib import Path
 
-from . import live, policy, preferences, providers
+from . import live, policy, preferences, providers, terminal
 
 
 def choose(question, options):
-    print(question)
-    for number, (name, description) in enumerate(options.items(), 1):
-        print(f"  {number}. {name} — {description}")
+    terminal.menu(question, options)
     while True:
         answer = input("Choose a number or name, or press Enter to stop: ").strip().lower()
         if not answer:
