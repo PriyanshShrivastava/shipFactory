@@ -243,18 +243,30 @@ def request_cancel(folder):
             return None
 
 
-def revise(state, gate, revision, *, reject=False):
-    if not state.get("brainstorm") or state["status"] != "waiting" or state["gate"] != gate:
-        raise ValueError("Revise only the current planning gate of a brainstorm run.")
-    stage = next((key for key, name in PLANNING.items() if name == gate), None)
-    if not stage or not revision or not revision.strip() or len(revision) > 1800:
-        raise ValueError("Provide 1–1800 characters for a planning gate.")
+def validate_revision(revision, *, answer=False):
+    limit = 1100 if answer else 1800
+    if not revision or not revision.strip() or len(revision) > limit:
+        raise ValueError(f"Provide 1–{limit} characters for a planning gate.")
     if providers.redact(revision) != revision or "PRIVATE KEY-----" in revision or any(
         not char.isprintable() and char not in "\n\t" for char in revision
     ):
         raise ValueError("Remove credentials and control characters from the revision.")
+
+
+def revise(state, gate, revision, *, reject=False, answer=False):
+    if not state.get("brainstorm") or state["status"] != "waiting" or state["gate"] != gate:
+        raise ValueError("Revise only the current planning gate of a brainstorm run.")
+    stage = next((key for key, name in PLANNING.items() if name == gate), None)
+    if not stage:
+        raise ValueError("Choose a planning gate.")
+    validate_revision(revision, answer=answer)
     artifacts = state["artifacts"]
     name = stage + ".md"
+    if answer:
+        # Replace only the direction we inserted. Never parse provider text as human input.
+        offset = state.get("direction_lengths", {}).get(stage, 0)
+        direction = f"## Human direction\n{revision.strip()}\n\n"
+        revision = direction + artifacts[name][offset:]
     if not reject and artifacts[name].strip() == revision.strip():
         return
     version = state.get("revision", 0) + 1
@@ -262,12 +274,16 @@ def revise(state, gate, revision, *, reject=False):
         raise ValueError("Run revision limit reached.")
     artifacts[f"revision-{version}-{name}"] = artifacts[name]
     state["revision"] = version
+    if answer:
+        state.setdefault("direction_lengths", {})[stage] = len(direction)
+    else:
+        state.get("direction_lengths", {}).pop(stage, None)
     if reject:
         state.update(feedback=revision.strip(), status="running", gate=None, next=stage)
         del artifacts[name]
         event(state, "rejected", "Human", stage)
         return
-    artifacts[name] = revision.strip() + "\n"
+    artifacts[name] = revision if answer else revision.strip() + "\n"
     state.setdefault("authors", {})[stage] = "Human"
     event(state, "revised", "Human", stage)
 
@@ -291,8 +307,8 @@ def execute(folder, command, gate=None, step=False, *, actor=None, capability=No
             raise ValueError(f"Run already ended with {state['status']}.")
         if command == "cancel" or (folder / cancellation.REQUEST).exists():
             cancel_state(state)
-        elif command in {"revise", "reject"}:
-            revise(state, gate, revision, reject=command == "reject")
+        elif command in {"revise", "reject", "answer"}:
+            revise(state, gate, revision, reject=command == "reject", answer=command == "answer")
         elif command == "revoke":
             if not policy.scoped(state) or actor not in {*STAGES.values(), "*"} or capability not in policy.SCOPED:
                 raise ValueError("Revocation requires a version-2 run, registered actor and valid capability.")
@@ -313,10 +329,6 @@ def execute(folder, command, gate=None, step=False, *, actor=None, capability=No
                 state["test"] = live.test_arguments(test)
             elif test is not None:
                 raise ValueError("Only a guided sprint approval accepts a test command.")
-            if state.get("brainstorm") and gate in PLANNING.values():
-                stage = next(key for key, name in PLANNING.items() if name == gate)
-                if len(state["artifacts"][stage + ".md"].strip()) > 1800:
-                    raise ValueError("Use revise to shorten this document to 1800 characters before approval.")
             if "provider" in state:
                 live.verify(folder / "project", state)
                 if gate == "publish":
@@ -487,6 +499,10 @@ def dispatch(args, parser):
             if state.get("brainstorm") and gate in PLANNING.values():
                 stage = next(key for key, name in PLANNING.items() if name == gate)
                 print(f"Review {folder / (stage + '.md')} before approval.")
+                document = state["artifacts"][stage + ".md"]
+                if len(document.strip()) > live.HANDOFF_LIMIT:
+                    print(f"Full document retained locally. Roles receive the beginning and end "
+                          f"({live.HANDOFF_LIMIT} characters total). The middle is omitted.")
                 if gate == "sprint":
                     print(f"Build allowance remaining: {state['budget'] - state['spent']} cents. "
                           f"Reservation per step: {state['step_cost']} cents.")
@@ -513,15 +529,32 @@ def dispatch(args, parser):
             print(state["artifacts"][stage + ".md"])
             if state.get("guided") and gate in PLANNING.values():
                 from . import guided
-                choice = guided.choose(f"Review {gate}", {
+                options = {
                     "approve": "Continue to the next stage",
                     "revise": "Replace this document with your own text",
                     "reject": "Ask the author to revise using one stage allowance",
-                })
+                    "answer": "Set or replace your answers and direction, then review again for free",
+                }
+                if len(document.strip()) > live.HANDOFF_LIMIT:
+                    options["preview"] = "See the exact excerpt for downstream roles"
+                while True:
+                    choice = guided.choose(f"Review {gate}", options)
+                    if choice != "preview":
+                        break
+                    print(live.handoff_text(document))
                 if not choice:
                     break
                 if choice != "approve":
-                    revision = input("Replacement text: " if choice == "revise" else "Requested changes: ")
+                    prompt = {"revise": "Replacement text", "reject": "Requested changes",
+                              "answer": "Answers or direction (one line, up to 1100 characters)"}[choice]
+                    revision = input(prompt + ": ")
+                    if not revision.strip():
+                        continue
+                    try:
+                        validate_revision(revision, answer=choice == "answer")
+                    except ValueError as error:
+                        print(error)
+                        continue
                     state = execute(folder, choice, gate, revision=revision)
                 else:
                     test = guided.test_command() if gate == "sprint" else None
