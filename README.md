@@ -19,6 +19,7 @@ Start with `./shipfactory` and choose **idea**, **review**, **continue** or **de
 ```sh
 ./shipfactory --idea "Help freelancers get invoices paid on time"
 ./shipfactory --review ../my-app
+./shipfactory --audit ../workspace
 ```
 
 With **idea**, choose **brainstorm** to compare three directions, **build** to develop a specific solution or **plan** for an offline worksheet. Omit the text to enter your brief at the prompt. Guided review asks for the repository and confirmation before sharing context with your signed-in CLI.
@@ -212,6 +213,26 @@ The demo shows a completed example. The `plan` command prints a worksheet you ca
 Both plugin hosts discover the same [skills directory](plugins/shipfactory/skills). Select a skill by its short description, then load only that skill's instructions. For example, ask for `factory-ba` with an issue or invoke `/shipfactory:factory-qa` with a revision and acceptance criteria.
 
 The ten skills cover requirements, product scope, architecture, design, sequencing, development, QA, review, release and launch. Edit the [role guides](agents), [launch guide](scripts/launch.md) or [output contracts](scripts/package-skills.py), then run `python3 scripts/package-skills.py`. Run with `--check` to detect stale or missing files. The repository tests run this check too.
+
+## Audit a workspace
+
+Run one read-only inventory across a local folder of Git checkouts. Python 3.10+ on macOS, Linux or WSL is enough for offline use. No project installation, GitHub access or API key is required.
+
+```sh
+./shipfactory --audit ../workspace
+```
+
+Open the printed loopback URL. Select any matrix cell to see the evidence and follow-up. The dashboard shows control coverage, dependency file pairs, skipped checks, permissions and timestamped activity. Close it with Ctrl-C after the report path appears. The Markdown, JSON, HTML and activity exports remain under `~/.shipfactory/audit-RUN_ID/`.
+
+**Optional Gemini ranking** uses your exported `GEMINI_API_KEY`. Choose a model at the prompt or reuse a saved Gemini preference. Confirm the estimate before sending only control categories and counts. This step can reorder the review list. The local evidence stays unchanged.
+
+```sh
+./shipfactory --audit ../workspace --provider gemini
+```
+
+The seven checks cover dependency locks, CI permission declarations, environment ignore patterns, dependency updates, ownership, reporting policy and license notices. They inspect root configuration in each working copy. They cannot establish application security, validate dependency versions or confirm remote branch protection. See [audit coverage, permissions, costs and limitations](docs/workspace-audit.md).
+
+![Synthetic workspace control matrix with project filters, evidence and live activity](docs/workspace-audit.png)
 
 ## Review a repository
 
