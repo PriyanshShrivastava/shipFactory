@@ -9,7 +9,7 @@ import stat
 import time
 import sys
 
-from . import engine, policy, preview, providers, telemetry
+from . import engine, policy, preview, providers, skills, telemetry
 
 ASSETS = Path(__file__).parent / "dashboard_assets"
 STATE_LIMIT = 8 * 1024 * 1024
@@ -161,7 +161,12 @@ def project_state(state):
         if decision:
             kind = decision["event"]
             decision["occurrences"] = count(raw.get("occurrences")) or 1
-        if detail == "tool finished":
+        if detail == "skill":
+            decision = skills.project(raw)
+            if not decision or raw.get("actor") != engine.STAGES.get(raw.get("stage")):
+                continue
+            kind = "skill"
+        elif detail == "tool finished":
             tool = option(raw.get("tool"), telemetry.TOOLS)
             outcome = option(raw.get("outcome"), telemetry.OUTCOMES)
             duration = count(raw.get("duration_ms"))

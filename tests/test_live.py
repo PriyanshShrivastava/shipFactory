@@ -46,6 +46,12 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(sum(e["event"] == "repair requested" for e in state["events"]), 1)
         records = [json.loads(line) for line in (self.folder / "events.jsonl").read_text().splitlines()]
         self.assertEqual(state["events"], records)
+        decisions = [e for e in state["events"] if e["event"] == "skill"]
+        qa = [e["outcome"] for e in decisions if e["stage"] == "QA_REPORT" and e["skill"] == "qa-evidence"]
+        self.assertEqual(qa, ["prepared", "interrupted", "prepared", "sent"])
+        self.assertTrue(any(e["reason"] == "repair" and e["outcome"] == "sent" for e in decisions))
+        self.assertEqual(sum(e["reason"] == "role" and e["outcome"] == "sent" for e in decisions),
+                         sum(e["tool"] == "provider" for e in tools))
         self.assertIn("Exit 1", attempts[-1])
         repairs = [e for e in state["events"] if e.get("document") == "failure"]
         self.assertEqual([(e["sender"], e["actor"]) for e in repairs], [("QA", "Developer")])

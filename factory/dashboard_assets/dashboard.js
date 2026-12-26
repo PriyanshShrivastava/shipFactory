@@ -10,7 +10,7 @@ const node = (tag, value = "", cls = "") => {
 };
 const label = (value) => value ? value.toLowerCase().replaceAll("_", " ") : "—";
 const cents = (value) => value === null ? "—" : `${value}¢`;
-const attention = (event) => (event.tool && event.outcome !== "success") || ["failed", "stage error", "rejected", "budget_stop", "fix_limit", "kill switch",
+const attention = (event) => event.outcome === "interrupted" || (event.tool && event.outcome !== "success") || ["failed", "stage error", "rejected", "budget_stop", "fix_limit", "kill switch",
   "actor allowance exceeded", "permission denied", "permission revoked", "awaiting approval"].includes(event.event);
 const stageNames = {INTAKE: "Intake", BRD: "Requirements", PRD: "Product scope", DESIGN: "Design",
   ARCHITECTURE: "Architecture", SPRINT: "Sprint plan", TEST_PLAN: "Test plan",
@@ -127,6 +127,10 @@ function showControls(view) {
 }
 
 function eventLabel(event) {
+  if (event.skill) {
+    const estimate = event.outcome === "sent" ? " · ~" + event.tokens + " input tokens" : "";
+    return event.skill + " v" + event.version + " · " + event.outcome + " · " + event.reason + estimate;
+  }
   if (event.tool) return event.tool + " · " + event.outcome + " · " + event.duration_ms + " ms";
   if (event.event === "handoff") {
     const title = documents[event.document] || stageNames[event.document];
@@ -154,7 +158,8 @@ function drawLog() {
   const kind = byId("event-type").value;
   const severity = byId("severity").value;
   const rows = snapshot.events.filter(event =>
-    (mode !== "tools" || event.tool)
+    (mode !== "skills" || event.skill)
+    && (mode !== "tools" || event.tool)
     && (mode !== "handoffs" || event.event === "handoff")
     && (mode !== "permissions" || event.event.startsWith("permission "))
     && (!actor || event.actor === actor || event.sender === actor)
@@ -163,11 +168,17 @@ function drawLog() {
     && [event.actor, event.stage, stageNames[event.stage], eventLabel(event)].join(" ").toLowerCase().includes(query));
   visibleRows = rows;
   const suffix = snapshot.events_omitted ? ` · ${snapshot.events_omitted} outside this view` : "";
-  text("result-count", `${rows.length} of ${snapshot.events.length} events${suffix}`);
+  if (mode === "skills") {
+    const sent = rows.filter(row => row.outcome === "sent");
+    const overhead = sent.filter(row => row.reason !== "role").reduce((n, row) => n + row.tokens, 0);
+    text("result-count", `${sent.length} sent · ~${overhead} extra input tokens${suffix}`);
+  } else {
+    text("result-count", `${rows.length} of ${snapshot.events.length} events${suffix}`);
+  }
   byId("events").replaceChildren(...[...rows].reverse().map(event => {
     const tr = node("tr");
     const actorCell = node("td", event.actor || "—");
-    const success = event.outcome === "success" || ["passed", "approved", "permission allowed"].includes(event.event);
+    const success = event.outcome === "success" || event.outcome === "sent" || ["passed", "approved", "permission allowed"].includes(event.event);
     tr.append(node("td", new Date(event.timestamp).toISOString().slice(11, 23)), actorCell,
       node("td", stageNames[event.stage] || label(event.stage)),
       node("td", eventLabel(event), attention(event) ? "attention" : success ? "success" : ""),

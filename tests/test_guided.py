@@ -85,3 +85,20 @@ else:
     def test_settings_do_not_implicitly_approve_spend(self):
         self.cli("--idea", "Calculator", answers="settings\nlocal\nexample\n\n\n\n\nbrainstorm\nn\n")
         self.assertFalse((self.root / ".factory").exists())
+
+    def test_guided_skill_options_survive_resume_without_pack(self):
+        pack = self.root / "local.json"
+        pack.write_bytes((CLI.parent / "examples/qa-skills.json").read_bytes())
+        pin = "4ba5e8f95d7efbaf5132a28a3ed74e396d29a2bbe82730669b34578eeb79d62d"
+        self.cli("--idea", "API example", "--skill-pack", str(pack), "--skill-sha256", pin,
+                 "--skip-skill", "api-contract", answers="build\ny\n\n")
+        pack.unlink()
+        folder, = (self.root / ".factory/runs").iterdir()
+        self.cli("resume", folder.name, "--interactive", answers="approve\n" * 5 + "python\nn\n")
+        state = json.loads((folder / "state.json").read_text())
+        self.assertEqual(state["gate"], "test")
+        self.assertNotIn(str(pack), json.dumps(state))
+        rows = [e for e in state["events"] if e["event"] == "skill" and e["stage"] == "TEST_PLAN"]
+        self.assertTrue(any(e["skill"] == "edge-cases" and e["reason"] == "pack"
+                            and e["outcome"] == "sent" for e in rows))
+        self.assertTrue(any(e["skill"] == "api-contract" and e["outcome"] == "skipped" for e in rows))

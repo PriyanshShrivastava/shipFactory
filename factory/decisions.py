@@ -9,6 +9,7 @@ import time
 from typing import Protocol
 
 from .providers import redact
+from .skills import FOCUSED
 
 
 class DecisionEngine(Protocol):
@@ -118,7 +119,7 @@ def route(state, stage, skill, context):
     if tier == "light" and state["provider"] not in {"codex", "claude"}:
         state["selected_model"] = redact(os.getenv("SHIPFACTORY_LIGHT_MODEL") or state["model"])
     # The stage owns its artifact. Additional skill selection can only add a second perspective.
-    focus = decide(state, "skill", task, {
+    focus = skill if stage in FOCUSED else decide(state, "skill", task, {
         skill: "primary delivery task", "qa": "test reproduction regression evidence",
         "reviewer": "security privacy dependencies review",
     })

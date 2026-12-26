@@ -9,14 +9,8 @@ import shutil
 import subprocess
 import tempfile
 
-from . import cancellation, guardrails, policy, providers, telemetry
+from . import cancellation, guardrails, policy, providers, skills, telemetry
 
-SKILLS = Path(__file__).resolve().parents[1] / "plugins/shipfactory/skills"
-ROLES = {
-    "BRD": "ba", "PRD": "product", "DESIGN": "designer", "ARCHITECTURE": "cto",
-    "SPRINT": "scrum", "TEST_PLAN": "qa", "DEVELOPMENT": "developer",
-    "QA_REPORT": "qa", "REVIEW": "reviewer", "RELEASE": "release", "RETRO": "scrum",
-}
 INPUTS = {
     "BRD": [], "PRD": ["BRD"], "DESIGN": ["PRD"], "ARCHITECTURE": ["PRD", "DESIGN"],
     "SPRINT": ["PRD", "ARCHITECTURE"], "TEST_PLAN": ["BRD", "SPRINT"],
@@ -50,6 +44,7 @@ def select_provider():
 
 
 def register(start):
+    skills.options(start)
     start.add_argument("--task", "--idea", help="Start a real run from an idea or repository task")
     start.add_argument("--repo", type=Path, help="Local Git checkout to clone")
     start.add_argument("--github", help="owner/repo to clone and publish to after approval")
@@ -70,6 +65,7 @@ def test_arguments(command):
 
 
 def configure(args, state):
+    state["skills"] = skills.configure(args)
     if not args.task.strip() or args.fail_once or (not state.get("guided") and not shlex.split(args.test or "")):
         raise ValueError("Provide a task and --test command. Failure injection is offline only.")
     if args.repo and args.github:
@@ -254,8 +250,8 @@ def handoff_text(document):
     return text[:opening] + marker + text[-closing:]
 
 
-def prompt_for(project, state, stage, evidence, transfers=None):
-    skill = ROLES[stage]
+def prompt_for(project, state, stage, evidence, transfers=None, instructions=None):
+    skill = skills.ROLES[stage]
     context = ""
     if not find_spec("factory.context") and stage in {"ARCHITECTURE", "DEVELOPMENT", "REVIEW"}:
         for name, text in files(project):
@@ -268,7 +264,8 @@ def prompt_for(project, state, stage, evidence, transfers=None):
     if find_spec("factory.context"):
         from .context import pack
         context = pack(state, stage, files(project))
-    instructions = (SKILLS / f"factory-{skill}/SKILL.md").read_text()
+    if instructions is None:
+        instructions, _ = skills.prepare(state, stage)
     artifacts = state["artifacts"]
     handoff = policy.permitted("handoff", required=bool(state.get("brainstorm") and INPUTS[stage]))
     inputs = INPUTS[stage]
@@ -350,7 +347,7 @@ def authorize_provider(state):
         policy.permitted("secret")
 
 
-def respond(stage, state, project):
+def respond(stage, state, project, guidance=None):
     if stage == "INTAKE":
         telemetry.measure("checkout", setup, project, state)
         state["parent"] = command(project, "git", "rev-parse", "HEAD")
@@ -382,7 +379,7 @@ def respond(stage, state, project):
         if not all(passed for passed, _ in results.values()):
             return evidence, False
     transfers = {}
-    prompt = prompt_for(project, state, stage, evidence, transfers)
+    prompt = prompt_for(project, state, stage, evidence, transfers, guidance)
     if find_spec("factory.context"):
         from .context import record
         record(state, stage, prompt)

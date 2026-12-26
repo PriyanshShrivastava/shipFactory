@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "rules": [
+    {"stage": "TEST_PLAN", "topic": "api-contract", "skill": "edge-cases"},
+    {"stage": "QA_REPORT", "topic": "api-contract", "skill": "edge-cases"},
+    {"stage": "REVIEW", "topic": "repeatability", "skill": "regression"}
+  ]
+}

@@ -10,7 +10,7 @@ from . import dashboard, engine
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 FIELDS = ("actor", "stage", "provider", "tool", "outcome", "duration_ms", "sender", "document",
           "characters", "trigger", "capability", "reason", "target", "occurrences", "allowance_cents",
-          "cost_cents", "tokens", "windows")
+          "cost_cents", "tokens", "windows", "skill", "version")
 ERRORS = {"failed", "stage error", "permission denied", "budget_stop", "kill switch", "fix_limit",
           "actor allowance exceeded", "blocked", "interrupted", "cancelled"}
 
