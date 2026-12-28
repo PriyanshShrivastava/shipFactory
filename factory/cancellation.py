@@ -10,6 +10,28 @@ REQUEST = ".cancel-requested"
 marker = ContextVar("cancellation marker", default=None)
 
 
+pause = ContextVar("active stage pause marker", default=None)
+
+
+class StageInterrupted(Exception):
+    pass
+
+
+@contextmanager
+def interruptible(folder, version):
+    signal_path = folder / f".pause-{version}"
+    token = pause.set(signal_path)
+    try:
+        check()
+        yield
+    finally:
+        pause.reset(token)
+        try:
+            signal_path.rmdir()
+        except OSError:
+            pass
+
+
 class Cancelled(Exception):
     pass
 
@@ -28,6 +50,9 @@ def check():
     path = marker.get()
     if path is not None and path.exists():
         raise Cancelled()
+    request = pause.get()
+    if request is not None and request.exists():
+        raise StageInterrupted()
 
 
 def run(args, *, timeout, input=None, capture_output=False, **kwargs):

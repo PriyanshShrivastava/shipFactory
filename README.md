@@ -4,6 +4,8 @@
 
 ShipFactory turns an idea or an issue into a change on an isolated branch. Inspect the patch before running tests. Once QA and review pass, you can authorize a linked draft PR.
 
+[Managed policy files and manual CI groups](docs/run-policy.md#managed-inputs-and-ci) support role ceilings and bounded, zero-token checks.
+
 ## Quick start
 
 Use Python 3.10+ and Git 2.28+ on macOS, Linux or WSL. Sign in to a supported coding CLI or [configure a provider](#provider-setup-and-diagnostics) before a live run.
@@ -37,7 +39,15 @@ Choose **settings** in the idea menu or at confirmation to select a signed-in CL
 
 For live work, confirm the provider and estimated allowance. Review requirements, product scope, design, architecture and sprint in order. Approve, replace the document, or send feedback to the author. At sprint approval choose Python, Node or a trusted test command. Inspect the patch before agreeing to run project code. Press Enter at a decision to stop, then use **continue** with the printed run ID. Follow progress in another terminal with `./shipfactory dashboard RUN_ID`. To read and edit plans in the browser, add `--controls` and choose **Connect browser**.
 
-Guided projects use a generated local tracking number and isolated branch. They need no GitHub issue. Test and review evidence stays in the run folder. Use the explicit `run` command for a GitHub draft PR, automation or an existing checkout.
+### Take a guided idea to a GitHub draft
+
+Start with `./shipfactory --idea "Add an invoice total with rounding tests"`. Choose **github** and enter a trusted `owner/repository` and an open issue number. Choose **build** or **brainstorm**. Use **settings** first for custom limits. You need an authenticated GitHub CLI, Git HTTPS access, a configured Git identity and a remote `develop` branch. Include the intended scope in the brief. The issue lookup verifies status only.
+
+1. Confirm the destination and provider allowance. The coordinator reads the issue and clones develop. Approved source context can reach the provider. Use trusted projects only. Tests run locally without an OS sandbox.
+2. Approve or revise the brief, requirements, design, architecture and sprint. Choose a test suite, inspect the staged patch and approve execution separately.
+3. After tests, QA and review pass, inspect the draft and evidence in the run folder. Press Enter to pause or type `publish` to authorize the topic push and draft PR. The draft links the issue with `Refs` until a maintainer verifies coverage. Review the changes for private content before pushing. No merge or deployment is automated.
+
+The local **build** and **brainstorm** choices still use an isolated branch and generated tracking number. They never publish. The [stage review example](docs/stage-review.png) shows a synthetic sprint. Reproduce the entire GitHub path offline with `python3 -m unittest discover -s tests -p test_guided.py`. It uses a local Git remote and simulated provider and GitHub responses.
 
 **Change an existing project** using its committed develop branch. Substitute the checkout path and its trusted test command. Use `--base main` for a main-based project.
 
@@ -394,3 +404,7 @@ To send a document back to its author, pipe the requested changes to `./shipfact
 Live roles exchange approved plan excerpts, the staged patch and test or review failures. A returned provider call records the sender, receiving role, document category and character count in events.jsonl. Read the local documents for detail. A handoff records the supplied context, without claiming that the model followed it.
 
 Planning consumes the existing stage allowances. The startup flag authorizes estimated reservations within the run budget. Actual charges depend on the provider. Scoped policies must allow handoffs for roles consuming earlier plans. The workflow shares bounded artifacts sequentially. It requires a live provider for custom ideas. The offline exercise still uses its fixed fixture.
+
+### Recover a paused run
+
+Open `./shipfactory dashboard RUN_ID --controls` to pause an active role, page through historical events, retry one eligible paused stage, hold or restore a scoped role permission, or inspect a published draft from a paired tab. Review the requested action in the dashboard terminal. [Recovery, approval boundaries and private evidence](docs/run-dashboard.md#control-a-paused-stage) · [Synthetic controls](docs/run-controls.png)
