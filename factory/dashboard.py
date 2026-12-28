@@ -90,9 +90,8 @@ DOCUMENTS = {"BRD", "PRD", "DESIGN", "ARCHITECTURE", "SPRINT", "TEST_PLAN", "QA_
 TRIGGERS = {"retry", "run", "approve", "resume", "advance", "reject"}
 
 
-def executions(events):
+def executions(events, active=None):
     rows = []
-    active = None
     for event in events:
         kind = event["event"]
         if (kind == "stage started" and event["stage"] in engine.STAGES
@@ -161,11 +160,9 @@ def role_permissions(state):
     return rows
 
 
-def project_state(state):
-    if not isinstance(state, dict) or not isinstance(state.get("events"), list):
-        raise ValueError("Invalid run checkpoint.")
+def project_events(records):
     events = []
-    for raw in state["events"][-EVENT_LIMIT:]:
+    for raw in records:
         if not isinstance(raw, dict):
             continue
         stamp = timestamp(raw.get("timestamp"))
@@ -212,6 +209,27 @@ def project_state(state):
             "allowance_cents": count(raw.get("allowance_cents")),
             "cost_cents": count(raw.get("cost_cents")),
         })
+    return events
+
+
+def history_page(records, end):
+    start = max(0, end - EVENT_LIMIT)
+    events = project_events(records[start:end])
+    rows = executions(events)
+    # Each attempt belongs to its start page. Complete its summary across
+    # the boundary without returning later events or duplicating attempts.
+    if rows and not rows[-1]["ended"]:
+        for offset in range(end, len(records), EVENT_LIMIT):
+            later = project_events(records[offset:offset + EVENT_LIMIT])
+            if executions(later, rows[-1]) or rows[-1]["ended"]:
+                break
+    return {"events": events, "executions": rows, "before": start}
+
+
+def project_state(state):
+    if not isinstance(state, dict) or not isinstance(state.get("events"), list):
+        raise ValueError("Invalid run checkpoint.")
+    events = project_events(state["events"][-EVENT_LIMIT:])
     reported_state = option(state.get("status"), STATUSES)
     if reported_state is None:
         raise ValueError("Invalid run status.")

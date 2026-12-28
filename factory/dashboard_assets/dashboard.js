@@ -30,9 +30,10 @@ let mode = "events";
 const documents = {diff: "Staged patch", failure: "Repair request", feedback: "Revision request"};
 
 function showExecutions() {
-  const rows = snapshot.executions;
+  const history = reader.history();
+  const rows = (history || snapshot).executions;
   visibleRows = rows;
-  text("result-count", rows.length ? rows.length + " recorded stage attempts" : "No recorded attempts in this window.");
+  text("result-count", rows.length + " recorded stage attempts" + (history ? " · historical page" : ""));
   byId("executions").replaceChildren(...[...rows].reverse().map(row => {
     const item = node("article");
     const duration = row.ended ? ((Date.parse(row.ended) - Date.parse(row.started)) / 1000).toFixed(2) + "s" : "—";

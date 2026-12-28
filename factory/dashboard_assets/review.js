@@ -48,7 +48,6 @@ function createReader() {
       if (!connected || version !== view.version) return;
       historyPage = page;
       historyButtons();
-      if (mode === "runs") document.querySelector('[data-view="events"]').click();
       drawLog();
     } catch { status("History changed. Reconnect or try again."); }
   };

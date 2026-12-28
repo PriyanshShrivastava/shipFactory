@@ -117,7 +117,7 @@ Pass `--preview-port 8080` alongside `--controls` to link a separate trusted pre
 
 ### Inspect earlier events and pause an active role
 
-On a paired tab choose **Earlier events** to page back through the sanitized audit trail 1,000 events at a time. Search and NDJSON export apply to the selected event page. **Latest events** returns to live telemetry. A changed run version also resets history. Network, executions, approval controls and the JSON snapshot stay on the live view.
+On a paired tab choose **Earlier events** to page back through the sanitized audit trail 1,000 events at a time. Search and NDJSON export apply to the selected event page. **Latest events** returns to live telemetry. A changed run version also resets history. Executions appear on their start page with results from subsequent pages. The network, approval controls and JSON snapshot stay live.
 
 For an active provider stage, choose **Pause active role** and confirm the specific stage. The request targets only the displayed reservation. Supported local subprocess groups are interrupted at a cancellation checkpoint. A remote request may still finish and incur cost. The recorded allowance stays reserved. Check the resulting status before retrying. A completed step cannot be undone. The editor checks for interruption before applying a returned change. Intake and PR preparation stay outside this control. Use the terminal to cancel an entire run.
 

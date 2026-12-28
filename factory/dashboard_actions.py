@@ -71,15 +71,14 @@ class Controls:
             if type(data.get("version")) is not int or data["version"] != view["version"]:
                 return None
             if action == "earlier":
-                from .dashboard import EVENT_LIMIT, project_state
+                from .dashboard import history_page
                 end = data.get("before")
                 if type(end) is not int or not 0 < end <= view["version"]:
                     return None
                 state = self.checkpoint(self.run_id)
                 if len(state["events"]) != view["version"]:
                     return None
-                page = project_state(dict(status="paused", events=state["events"][max(0, end-EVENT_LIMIT):end]))
-                return {"events": page["events"], "before": max(0, end-EVENT_LIMIT)}
+                return history_page(state["events"], end)
             if (data.get("confirmed") is not True or view["status"] != "running" or view["provider"] == "mock"
                     or not view["executions"] or view["executions"][-1]["outcome"] != "running"
                     or data.get("stage") != view["executions"][-1]["stage"]

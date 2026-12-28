@@ -205,10 +205,18 @@ class StageReview(unittest.TestCase):
         for _ in range(1200):
             engine.event(self.state, "passed", "QA", "QA_REPORT")
         self.state["events"][123]["private"] = "private-fixture"
+        self.state["events"][199].update(event="stage started", trigger="advance")
+        self.state["events"][200].update(event="reserved", allowance_cents=3)
+        self.state["events"][202].update(event="stage ended", tokens=15)
+        self.state["events"][203].update(event="stage started", trigger="advance")
         data = dict(self.request, action="earlier", before=200, version=1200)
         page = self.controls.review(data)
         self.assertEqual(len(page["events"]), 200)
         self.assertEqual(page["before"], 0)
+        attempt, = page["executions"]
+        self.assertEqual((attempt["outcome"], attempt["allowance"], attempt["tokens"]), ("passed", 3, 15))
+        self.assertEqual(attempt["ended"], self.state["events"][202]["timestamp"])
+        self.assertEqual(len(dashboard.project_state(self.state)["executions"]), 1)
         self.assertNotIn("private-fixture", json.dumps(page))
         self.assertIsNone(self.controls.review(dict(data, before=-1)))
         self.assertIsNone(self.controls.review(dict(data, version=1199)))
