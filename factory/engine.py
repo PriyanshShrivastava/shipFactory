@@ -470,7 +470,7 @@ def dispatch(args, parser):
                 parser.error("Provide --task for live runs.")
             if args.task is None and args.issue is None:
                 args.issue = 1
-            if getattr(args, "guided", None):
+            if getattr(args, "guided", None) and not args.github:
                 args.issue = uuid.uuid4().int % 1_000_000_000 + 1
             if args.issue is None or args.issue < 1 or min(args.budget_cents, args.step_cents, args.max_fixes) < 0:
                 parser.error("Use a positive issue and nonnegative limits.")
@@ -545,6 +545,16 @@ def dispatch(args, parser):
                     break
                 state = execute(folder, "approve", gate, expected_version=version)
                 continue
+            if gate == "publish" and state.get("guided"):
+                terminal.document("Draft for review", state["artifacts"]["PR_READY.md"])
+                print(f"Inspect {folder / 'implementation.patch'} and the test evidence before pushing.")
+                target = f"{state['github']} #{state['issue']}"
+                print(f"Push {state['branch']} and create a draft targeting develop in {target}.")
+                if input("Type publish to confirm, or press Enter to stop: ").strip() != "publish":
+                    break
+                state = execute(folder, "approve", gate, expected_version=version)
+                print("Draft created for human review. Merge and deployment remain manual.")
+                break
             if gate in ("test", "publish"):
                 print("Inspect implementation.patch before authorizing test execution or publication.")
                 break
