@@ -44,7 +44,7 @@ def snapshot(directory):
 
 
 @contextmanager
-def serve(files, port, *, snapshot=None, submit=None):
+def serve(files, port, *, snapshot=None, submit=None, review=None):
     feed = Feed(snapshot) if snapshot is not None else None
     actions = Lock()
 
@@ -55,7 +55,8 @@ def serve(files, port, *, snapshot=None, submit=None):
                 return
             address, port = self.server.server_address
             host = f"{address}:{port}"
-            if (self.path != "/action" or self.headers.get("Host") != host
+            private = self.path == "/review" and review is not None
+            if ((self.path != "/action" and not private) or self.headers.get("Host") != host
                     or self.headers.get("Origin") != f"http://{host}"
                     or self.headers.get("Content-Type") != "application/json"
                     or self.headers.get("X-ShipFactory") != "dashboard"
@@ -63,22 +64,33 @@ def serve(files, port, *, snapshot=None, submit=None):
                 self.send_error(403)
                 return
             length = self.headers.get("Content-Length", "")
-            if not re.fullmatch(r"[0-9]{1,4}", length) or not 1 <= int(length) <= 1024:
+            if not re.fullmatch(r"[0-9]{1,4}", length) or not 1 <= int(length) <= (8192 if private else 1024):
                 self.send_error(413)
                 return
             try:
                 payload = self.rfile.read(int(length))
                 with actions:
-                    accepted = len(payload) == int(length) and submit(json.loads(payload))
-                if not accepted:
+                    if len(payload) != int(length):
+                        raise ValueError
+                    data = json.loads(payload)
+                    if private:
+                        reply = review(data)
+                    else:
+                        reply = {} if submit(data) else None
+                if reply is None:
                     self.send_error(409)
                     return
             except (ValueError, TypeError, KeyError, OSError, RecursionError, AttributeError):
                 self.send_error(400)
                 return
-            self.send_response(202)
-            self.send_header("Content-Length", "0")
+            body = json.dumps(reply).encode() if private else b""
+            self.send_response(200 if private else 202)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
+            self.wfile.write(body)
 
         def do_GET(self):
             address, bound_port = self.server.server_address

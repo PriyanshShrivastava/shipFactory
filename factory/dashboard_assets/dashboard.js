@@ -18,7 +18,9 @@ const stageNames = {INTAKE: "Intake", BRD: "Requirements", PRD: "Product scope",
   RELEASE: "Release", RETRO: "Retrospective"};
 let snapshot;
 let visibleRows = [];
+const reader = createReader();
 const network = createNetwork(actor => {
+  if (actor) reader.focus(actor);
   document.querySelector('[data-view="events"]').click();
   byId("actor").value = actor;
   network.select(actor);
@@ -88,6 +90,7 @@ function drawRequests(view) {
     return select;
   }
   for (const action of view.actions) {
+    if (reader.connected() && ["approve", "reject"].includes(action)) continue;
     const captions = {cancel: "Cancel run", approve: "Approve " + label(view.gate),
       reject: "Request revision", revoke: "Revoke permission"};
     const button = node("button", captions[action]);
@@ -191,6 +194,7 @@ function draw(view) {
   snapshot = view;
   showControls(view);
   drawRequests(view);
+  reader.render(view);
   byId("export").disabled = byId("ndjson").disabled = Boolean(view.error);
   byId("live").classList.toggle("offline", Boolean(view.error));
   text("run-id", view.run_id ? " / " + view.run_id : "");

@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mission control | ShipFactory</title>
   <link rel="stylesheet" href="/dashboard.css">
+  <link rel="stylesheet" href="/review.css">
+  <script defer src="/review.js"></script>
   <script defer src="/network.js"></script>
   <script defer src="/dashboard.js"></script>
 </head>
@@ -51,7 +53,7 @@
         <div class="body">
           <div class="progress"><span>Stages passed</span><strong id="total"></strong></div>
           <div id="segments"></div>
-          <div class="gate"><span class="eyebrow">Next checkpoint</span><strong id="checkpoint">—</strong></div>
+          <div class="gate"><button id="jump-review" hidden>Review step ↓</button><span class="eyebrow">Next checkpoint</span><strong id="checkpoint">—</strong></div>
           <div class="focus">
             <div class="eyebrow" id="focus-mode">Agent focus</div>
             <button id="reset" hidden>Clear</button>
@@ -67,6 +69,37 @@
         </div>
       </section>
     </div>
+    <section id="review" class="panel" hidden aria-labelledby="review-title">
+      <div class="heading">
+        <h2 id="review-title">Stage review</h2>
+        <span id="stage-count"></span>
+        <button id="current">Current step</button>
+        <button id="pair" hidden>Connect browser</button>
+      </div>
+      <p id="pair-status" role="status"></p>
+      <div class="reader">
+        <nav id="stage-list" aria-label="Recorded stages"></nav>
+        <article>
+          <div id="stage-meta"></div>
+          <h3 id="stage-title" tabindex="-1"></h3>
+          <p id="stage-summary"></p>
+          <div id="artifact" tabindex="0" aria-label="Stage document"></div>
+          <div id="decision-bar"></div>
+        </article>
+      </div>
+      <p id="decision-status" role="status"></p>
+    </section>
+    <dialog id="decision" aria-labelledby="decision-title">
+      <h2 id="decision-title"></h2>
+      <p id="consequence"></p>
+      <label id="revision-label"><span></span><textarea id="revision" rows="9" spellcheck="false" autocomplete="off"></textarea></label>
+      <p id="length"></p>
+      <label id="suite-label">Prepare tests for
+        <select id="suite"><option value="">Choose a suite</option><option value="python">Python · python3 -m unittest discover -s tests</option><option value="node">Node · npm test</option></select>
+      </label>
+      <p id="decision-error" role="alert"></p>
+      <div class="dialog-buttons"><button id="back">Back</button><button id="confirm">Confirm</button></div>
+    </dialog>
     <section id="requests" hidden aria-label="Request a run action">
       <h2>Request a run action</h2>
       <p>Review the local files first. Confirm each request in the dashboard terminal.</p>

@@ -1,0 +1,263 @@
+"use strict";
+
+function createReader() {
+  const gates = {idea:"BRD", prd:"PRD", design:"DESIGN", architecture:"ARCHITECTURE",
+    sprint:"SPRINT", test:"DEVELOPMENT", publish:"PR_READY", merge:"PR_READY", deploy:"RELEASE"};
+  const titles = {INTAKE:"Initial brief", BRD:"Business requirements", PRD:"Product requirements",
+    DESIGN:"Design direction", ARCHITECTURE:"Architecture", SPRINT:"Sprint plan",
+    TEST_PLAN:"Test plan", DEVELOPMENT:"Implementation", QA_REPORT:"QA results",
+    REVIEW:"Independent review", PR_READY:"Delivery summary", RELEASE:"Release plan", RETRO:"Retrospective"};
+  const descriptions = {INTAKE:"Recorded the project brief and prepared the workspace.",
+    BRD:"Defined the problem, intended users and project direction.",
+    PRD:"Outlined the product scope and acceptance criteria.", DESIGN:"Proposed the interface and user journey.",
+    ARCHITECTURE:"Outlined technical choices and data boundaries.",
+    SPRINT:"Prepared the work sequence for your approval.", TEST_PLAN:"Planned verification against the requirements.",
+    DEVELOPMENT:"Prepared a staged change for inspection.", QA_REPORT:"Evaluated the configured test results.",
+    REVIEW:"Checked the change and QA evidence.", PR_READY:"Prepared a delivery summary for human review.",
+    RELEASE:"Prepared a release plan.", RETRO:"Recorded lessons from the run."};
+  const dialog = byId("decision"), field = byId("revision");
+  const message = value => text("pair-status", value);
+  const status = value => text("decision-status", value);
+  let view, active, selected, session, connected = false, sequence = 0, pairing = false;
+  let latest = new Map();
+
+  async function request(data) {
+    const res = await fetch("/review", {method:"POST", cache:"no-store",
+      headers:{"Content-Type":"application/json", "X-ShipFactory":"dashboard"},
+      body:JSON.stringify({...data, session}), signal:AbortSignal.timeout(5000)});
+    if (!res.ok) throw new Error("Unavailable");
+    return res.json();
+  }
+  function clearPrivate() {
+    sequence++;
+    byId("artifact").replaceChildren();
+    byId("decision-bar").replaceChildren();
+    if (dialog.open) dialog.close();
+    field.value = "";
+  }
+  function lock() {
+    clearPrivate();
+    connected = pairing = false;
+    session = null;
+    status("");
+    message("");
+  }
+  byId("pair").onclick = async () => {
+    if (connected) {
+      request({action:"lock"}).catch(() => {});
+      lock();
+      drawRequests(view);
+      render(view);
+      return;
+    }
+    pairing = true;
+    byId("pair").disabled = true;
+    session = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2,"0")).join("");
+    try {
+      const {code} = await request({action:"pair"});
+      message("Type " + code + " in the dashboard terminal within 45 seconds. Pair only your own tab.");
+      for (let i = 0; i < 47 && pairing; i++) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        if (!pairing || view.busy) continue;
+        try {
+          const result = await request({action:"paired"});
+          if (result.paired) {
+            connected = true;
+            pairing = false;
+            message("");
+            drawRequests(view);
+            render(view);
+            return;
+          }
+        } catch {
+          if (i > 2) break;
+        }
+      }
+    } catch { /* Use one generic failure for private operations. */ }
+    lock();
+    message("Pairing declined or expired. Connect again to retry.");
+    byId("pair").disabled = false;
+  };
+
+  function displayMarkdown(parent, body) {
+    // Never treat agent output as HTML, links, images or interactive controls.
+    let list, code;
+    for (const line of body.split("\n")) {
+      if (line.trim().startsWith("```")) {
+        if (code) code = null;
+        else { code = node("pre"); parent.append(code); }
+        list = null;
+        continue;
+      }
+      if (code) { code.append(document.createTextNode(line + "\n")); continue; }
+      if (!line.trim()) { list = null; continue; }
+      const heading = line.match(/^#{1,6}\s+(.+)/);
+      const bullet = line.match(/^\s*([-*+]|\d+\.)\s+(.+)/);
+      const row = node(heading ? "h4" : bullet ? "li" : "p");
+      const content = heading ? heading[1] : bullet ? bullet[2] : line;
+      for (const piece of content.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)) {
+        if (piece.startsWith("**") && piece.endsWith("**") && piece.length > 4)
+          row.append(node("strong", piece.slice(2,-2)));
+        else if (piece.startsWith("`") && piece.endsWith("`") && piece.length > 2)
+          row.append(node("code", piece.slice(1,-1)));
+        else row.append(document.createTextNode(piece));
+      }
+      if (bullet) {
+        const type = bullet[1].endsWith(".") ? "ol" : "ul";
+        if (!list || list.localName !== type) {
+          list = node(type);
+          parent.append(list);
+        }
+        list.append(row);
+      } else { list = null; parent.append(row); }
+    }
+  }
+
+  function decide(action, doc) {
+    const revision = action !== "approve";
+    const sprint = !revision && view.gate === "sprint" && view.guided;
+    const gate = view.gate, version = view.version, stage = selected;
+    const names = {approve:"Approve", answer:"Answer", revise:"Revise", reject:"Reject"};
+    const copy = {
+      approve: sprint ? "This starts test planning and development under your existing allowance. Running tests requires separate permission. Use the terminal for a custom test command." :
+        "This advances the checkpoint and can start the next stage under your existing allowance.",
+      revise:"Replace this document and keep the previous version. Review it again before approving. No provider call.",
+      answer:"Set or replace your direction above the original document. Review it again before approving. No provider call.",
+      reject:"Send feedback to the author and regenerate this step using one stage allowance. Earlier approvals stay in place."};
+    text("decision-title", names[action] + " · " + titles[stage]);
+    const budget = ["approve", "reject"].includes(action) && view.budget != null && view.spent != null ?
+      " Remaining allowance " + cents(Math.max(0, view.budget - view.spent)) +
+      (view.step_cost != null ? " · " + cents(view.step_cost) + " reserved per stage." : ".") : "";
+    text("consequence", copy[action] + budget + (doc.limited ? " Some content is hidden. Check the local original." : ""));
+    byId("revision-label").hidden = byId("length").hidden = !revision;
+    byId("revision-label").querySelector("span").textContent =
+      {answer:"Answers or direction", revise:"Replacement document", reject:"Requested changes"}[action] || "";
+    const limit = action === "answer" ? 1100 : 1800;
+    field.value = action === "revise" && !doc.limited ? doc.text : "";
+    field.oninput = () => text("length", Array.from(field.value).length + " / " + limit + " characters · Omit credentials");
+    field.oninput();
+    byId("suite-label").hidden = !sprint;
+    byId("suite").value = "";
+    text("decision-error", "");
+    const submit = byId("confirm");
+    submit.disabled = false;
+    submit.textContent = {approve:"Confirm approval", answer:"Save answer", revise:"Save revision", reject:"Reject and regenerate"}[action];
+    submit.onclick = async () => {
+      const data = {action, stage, gate, version, confirmed:true};
+      if (revision) {
+        if (!field.value.trim() || Array.from(field.value).length > limit)
+          return text("decision-error", "Enter 1–" + limit + " characters.");
+        data.revision = field.value;
+      }
+      if (sprint) {
+        data.suite = byId("suite").value;
+        if (!data.suite) return text("decision-error", "Select a test suite.");
+      }
+      submit.disabled = true;
+      try {
+        await request(data);
+        if (!connected || view.version !== version || !dialog.open) return;
+        dialog.close();
+        byId("decision-bar").replaceChildren();
+        status("Decision submitted. Waiting for the updated checkpoint…");
+      } catch {
+        submit.disabled = false;
+        text("decision-error", "Check the current gate, text limits and credentials. Reconnect if the session changed.");
+      }
+    };
+    dialog.showModal();
+    if (revision) field.focus();
+  }
+  byId("back").onclick = () => dialog.close();
+  dialog.onclose = () => { field.value = ""; byId("confirm").onclick = null; };
+
+  async function showDocument(stage) {
+    const requestId = ++sequence;
+    const output = byId("artifact");
+    try {
+      const {document:doc} = await request({action:"read", stage, version:view.version});
+      if (requestId !== sequence) return;
+      if (!doc) return text("artifact","No document was saved for this step.");
+      output.replaceChildren();
+      if (doc.limited) output.append(node("p","Private or lengthy content omitted. Check the local original.","warning"));
+      displayMarkdown(output, doc.text);
+      if (doc.excerpt) {
+        const details = node("details");
+        details.append(node("summary","Preview the shorter excerpt sent to downstream roles"),node("pre",doc.excerpt));
+        output.append(details);
+      }
+      if (stage !== gates[view.gate] || view.busy || !view.actions?.includes("approve")) return;
+      for (const action of view.brainstorm ? ["approve","revise","answer","reject"] : ["approve"]) {
+        const button = node("button", {approve:"Approve", revise:"Revise", answer:"Answer", reject:"Reject"}[action],action);
+        button.onclick = () => decide(action, doc);
+        byId("decision-bar").append(button);
+      }
+    } catch {
+      if (requestId !== sequence) return;
+      text("artifact", "Document unavailable. Refresh the selection or reconnect this browser.");
+    }
+  }
+
+  function choose(stage, jump = false) {
+    clearPrivate();
+    selected = stage;
+    const attempt = latest.get(stage);
+    byId("artifact").scrollTop = 0;
+    for (const item of byId("stage-list").children) item.setAttribute("aria-pressed", String(item.dataset.stage === stage));
+    if (!attempt) return;
+    const list = byId("stage-list");
+    const current = list.querySelector('[aria-pressed="true"]');
+    if (current && list.scrollWidth > list.clientWidth)
+      list.scrollLeft += current.getBoundingClientRect().left - list.getBoundingClientRect().left - 10;
+    text("stage-title", titles[stage]);
+    text("stage-meta", [attempt.actor, stage === active && view.status === "waiting" ? "Awaiting decision" : label(attempt.outcome),
+      attempt.tokens != null ? "~" + attempt.tokens + " input tokens" : "", attempt.inputs + " handoffs"].filter(Boolean).join(" · "));
+    text("stage-summary", attempt.outcome === "passed" ? descriptions[stage] : "Latest attempt · " + label(attempt.outcome));
+    if (connected && !view.busy) showDocument(stage);
+    else if (!connected) text("artifact", view.actions ? "Connect this browser to read private stage documents and review the current plan." :
+      "Read-only summary. Open the dashboard with --controls to connect privately and review documents.");
+    if (jump) {
+      byId("stage-title").focus({preventScroll:true});
+      byId("review").scrollIntoView({block:"start"});
+    }
+  }
+
+  function render(next) {
+    const changed = view?.version !== next.version || view?.run_id !== next.run_id;
+    view = next;
+    byId("review").hidden = byId("jump-review").hidden = !view.executions?.length;
+    if (!view.executions?.length) return lock();
+    const stale = changed && dialog.open;
+    if (!pairing) message("");
+    if (connected) {
+      document.querySelector(".mode").textContent = "Browser paired";
+      status(stale ? "Checkpoint changed. Review the latest version." :
+        view.busy ? "Updating checkpoint…" : view.action_status || "");
+    }
+    const pair = byId("pair");
+    pair.hidden = !view.actions;
+    pair.disabled = pairing || (!connected && view.busy);
+    pair.textContent = connected ? "Lock browser" : "Connect browser";
+    latest = new Map(view.executions.map(item => [item.stage,item]));
+    active = gates[view.gate] || view.executions.at(-1).stage;
+    if (!latest.has(active)) active = view.executions.at(-1).stage;
+    text("stage-count", latest.size + " stages recorded");
+    const list = byId("stage-list");
+    list.replaceChildren();
+    for (const [stage, item] of latest) {
+      const button = node("button");
+      button.dataset.stage = stage;
+      if (stage === active) button.setAttribute("aria-current","step");
+      button.append(node("span",titles[stage]),node("small", stage === active && view.status === "waiting" ? "Waiting" : label(item.outcome)));
+      button.onclick = () => choose(stage);
+      list.append(button);
+    }
+    choose(changed || !latest.has(selected) ? active : selected);
+  }
+  byId("current").onclick = byId("jump-review").onclick = () => choose(active,true);
+  window.addEventListener("pagehide",lock);
+  return {render, connected:() => connected, focus(actor) {
+    const step = [...latest.values()].reverse().find(item => item.actor === actor);
+    if (step) choose(step.stage);
+  }};
+}

@@ -310,13 +310,14 @@ def revise(state, gate, revision, *, reject=False, answer=False):
 
 
 def execute(folder, command, gate=None, step=False, *, actor=None, capability=None, revision=None,
-            test=None, expected_version=None):
+            test=None, expected_version=None, dashboard=False):
     with locked(folder):
         state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
         if expected_version is not None:
             if expected_version != len(state["events"]) or state["status"] not in {"waiting", "paused"}:
                 raise ValueError("Run changed. Refresh the checkpoint before confirming.")
-            event(state, "dashboard confirmation", "Human", state["gate"] or state["next"])
+            if dashboard:
+                event(state, "dashboard confirmation", "Human", state["gate"] or state["next"])
         if command == "status":
             if state["status"] not in TERMINAL and (folder / cancellation.REQUEST).exists():
                 cancel_state(state)
@@ -498,6 +499,7 @@ def dispatch(args, parser):
             print(f"Run {run_id} in {folder}", flush=True)
             if state.get("guided"):
                 print(f"Watch in another terminal: ./shipfactory dashboard {run_id}", flush=True)
+                print("Add --controls for private document review and planning decisions in your browser.", flush=True)
                 event(state, "approved", "Human", "spend")
             save(folder, state)
         else:
@@ -519,6 +521,7 @@ def dispatch(args, parser):
             if state["status"] != "waiting":
                 break
             gate = state["gate"]
+            version = len(state["events"])
             if state.get("brainstorm") and gate in PLANNING.values():
                 stage = next(key for key, name in PLANNING.items() if name == gate)
                 print(f"Review {folder / (stage + '.md')} before approval.")
@@ -540,7 +543,7 @@ def dispatch(args, parser):
                 print("Test arguments:", json.dumps(state["test"]))
                 if input("Run these tests under your account? [y/N] ").strip().lower() not in {"y", "yes"}:
                     break
-                state = execute(folder, "approve", gate)
+                state = execute(folder, "approve", gate, expected_version=version)
                 continue
             if gate in ("test", "publish"):
                 print("Inspect implementation.patch before authorizing test execution or publication.")
@@ -578,16 +581,16 @@ def dispatch(args, parser):
                     except ValueError as error:
                         print(error)
                         continue
-                    state = execute(folder, choice, gate, revision=revision)
+                    state = execute(folder, choice, gate, revision=revision, expected_version=version)
                 else:
                     test = guided.test_command() if gate == "sprint" else None
                     if gate == "sprint" and not test:
                         break
-                    state = execute(folder, choice, gate, test=test)
+                    state = execute(folder, choice, gate, test=test, expected_version=version)
                 continue
             if input(f"Approve {gate} checkpoint? [y/N] ").strip().lower() not in {"y", "yes"}:
                 break
-            state = execute(folder, "approve", gate)
+            state = execute(folder, "approve", gate, expected_version=version)
         if state["status"] in {"budget_stop", "fix_limit"}:
             sys.exit(1)
     except providers.ProviderError as error:
