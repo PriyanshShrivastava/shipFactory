@@ -287,6 +287,8 @@ Open the printed loopback URL. Select any matrix cell to see the evidence and fo
 ./shipfactory --audit ../workspace --provider gemini
 ```
 
+[Read the coverage summary](docs/workspace-audit.md#reading-coverage) to distinguish observed declarations, review items, skipped controls and unknown results.
+
 The seven checks cover dependency locks, CI permission declarations, environment ignore patterns, dependency updates, ownership, reporting policy and license notices. They inspect root configuration in each working copy. They cannot establish application security, validate dependency versions or confirm remote branch protection. See [audit coverage, permissions, costs and limitations](docs/workspace-audit.md).
 
 ![Synthetic workspace control matrix with project filters, evidence and live activity](docs/workspace-audit.png)

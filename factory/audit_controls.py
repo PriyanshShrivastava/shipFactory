@@ -184,7 +184,7 @@ def inspect_repo(root, parts, number, allowed, skipped, disabled=()):
         files = [name for name in names if name.endswith((".yml", ".yaml"))]
         if not files:
             return "Unknown", "No workflow YAML observed"
-        for index, name in enumerate(files, 1):
+        for index, name in enumerate(sorted(files), 1):
             source = inspect(".github/workflows/" + name, text=True)
             if source is None:
                 skipped["unreadable"] += 1
@@ -195,8 +195,10 @@ def inspect_repo(root, parts, number, allowed, skipped, disabled=()):
 
     def environment():
         source = inspect(".gitignore", text=True) or ""
-        for number, line in enumerate(source.splitlines(), 1):
-            if line.strip() in {".env", "/.env", ".env*", "/.env*"}:
+        for number, line in reversed(list(enumerate(source.splitlines(), 1))):
+            if line.rstrip() in {"!.env", "!/.env", "!.env*", "!/.env*", "!*"}:
+                return "Review", f".gitignore line {number} re-includes the environment file"
+            if line.rstrip() in {".env", "/.env", ".env*", "/.env*"}:
                 return "Observed", f".gitignore line {number} contains an environment pattern"
         return "Review", "No standard root environment exclusion observed"
 
@@ -219,7 +221,10 @@ def inspect_repo(root, parts, number, allowed, skipped, disabled=()):
                 status, evidence = probe()
         except Unavailable:
             status, evidence = "Skipped", "Access restricted or input outside safe limits"
+        confidence = {"Observed": "Direct observation", "Review": "Needs human confirmation",
+                      "Unknown": "Insufficient evidence", "Skipped": "No assessment"}[status]
         repo["checks"].append(dict(code=code, skill=skill, version=metadata["version"],
+                                   confidence=confidence, reference=f"{repo['id']}/{skill}",
                                    title=title, status=status, evidence=evidence,
                                    severity=severity if status == "Review" else "Info",
                                    impact=impact, guidance=guidance))
