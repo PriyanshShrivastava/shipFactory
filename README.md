@@ -4,8 +4,6 @@
 
 ShipFactory turns an idea or an issue into a change on an isolated branch. Inspect the patch before running tests. Once QA and review pass, you can authorize a linked draft PR.
 
-[Try the seeded preview](docs/local-preview.md#seeded-example) with `./shipfactory preview examples/invoice-preview --seed invoices --flag show_totals`.
-
 ## Quick start
 
 Use Python 3.10+ and Git 2.28+ on macOS, Linux or WSL. Sign in to a supported coding CLI or [configure a provider](#provider-setup-and-diagnostics) before a live run.
@@ -219,6 +217,8 @@ Use a [version-2 run policy](docs/run-policy.md) to limit role access by capabil
 Run `./shipfactory revoke RUN_ID "Developer" edit` from the run's working directory to remove that capability before subsequent steps. Scoped runs use deterministic routing and skip provider dispatch when mandatory permissions fail. The policy governs ShipFactory's tools. Use a disposable environment for untrusted project code.
 
 ## Local previews
+
+[Try the seeded preview](docs/local-preview.md#seeded-example) with `./shipfactory preview examples/invoice-preview --seed invoices --flag show_totals`.
 
 Use the [local static preview guide](docs/local-preview.md) to review a build with synthetic data and no cloud credentials.
 
