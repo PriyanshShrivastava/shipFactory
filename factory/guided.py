@@ -1,5 +1,6 @@
 """Interactive intake for local projects. Keep automation on the explicit run command."""
 import os
+import re
 from pathlib import Path
 
 from . import live, policy, preferences, providers, terminal
@@ -135,14 +136,27 @@ def start(parser, args):
         "build": "Develop this specific idea, starting with requirements",
         "plan": "Print an offline worksheet without calling a provider",
     }
+    modes["github"] = "Plan and build against an open GitHub issue on develop"
     mode = choose("What should we do with this idea?", {
-        **modes, "settings": "Select a provider, budget, timeout and optional role policy",
+        **{k: v for k, v in modes.items() if k != "github"},
+        "settings": "Select a provider, budget, timeout and optional role policy",
+        "github": modes["github"],
     })
     run = parser.parse_args(["run", "--interactive", "--brainstorm"])
     if mode == "settings":
         if not settings(run):
             return None
         mode = "plan" if run.provider == "plan" else choose("How should the team start?", modes)
+    if mode == "github":
+        target = input("Trusted GitHub repository (owner/repository): ").strip()
+        if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}", target)
+                or providers.redact(target) != target):
+            raise ValueError("Enter a repository name without a URL or credentials.")
+        issue = input("Open issue number: ").strip().removeprefix("#")
+        if not re.fullmatch(r"[1-9][0-9]{0,8}", issue):
+            raise ValueError("Choose a positive issue number.")
+        run.github, run.issue = target, int(issue)
+        mode = choose("How should the team start?", {k: modes[k] for k in ("brainstorm", "build")})
     if not mode:
         return None
     if mode != "plan" and run.provider == "auto" and not select_guided(run):
@@ -150,7 +164,12 @@ def start(parser, args):
     while True:
         if mode == "plan" or run.provider == "plan":
             return parser.parse_args(["plan", "--brief=" + brief])
-        print(f"Local project using {run.provider} ({run.model or 'session default'}). "
+        destination = "Local project"
+        if getattr(run, "github", None):
+            destination = f"{run.github} #{run.issue} from develop"
+            print("Read the issue status and clone develop. Selected source may go to the provider. "
+                  "Testing and publishing a draft require separate approvals.")
+        print(f"{destination} using {run.provider} ({run.model or 'session default'}). "
               "The brief and role outputs go to the selected provider.")
         print(f"Estimated allowance {run.budget_cents}¢ total, {run.step_cents}¢ per stage. "
               f"Provider timeout {run.timeout}s. Actual billing depends on your account.")
