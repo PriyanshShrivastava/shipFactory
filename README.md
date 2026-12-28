@@ -324,6 +324,10 @@ See [the Codex guide](AGENTS.md), [Claude Code guide](CLAUDE.md) and [GitHub rev
 
 ShipFactory uses the [MIT license](LICENSE).
 
+### Post-merge verification
+
+[Run an approved release](docs/release-runner.md) from the clean origin/main merge. The runner verifies ancestry twice, applies the trusted plan, and records test, deploy, smoke and rollback evidence plus a private Markdown incident summary or release notes. No automatic deployment or posting occurs on merge.
+
 ## Provider setup and diagnostics
 
 Python 3.10+ includes the HTTP client. Run these from the clone. The first two commands work with the network disconnected.
