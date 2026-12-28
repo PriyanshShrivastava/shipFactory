@@ -388,3 +388,9 @@ To send a document back to its author, pipe the requested changes to `./shipfact
 Live roles exchange approved plan excerpts, the staged patch and test or review failures. A returned provider call records the sender, receiving role, document category and character count in events.jsonl. Read the local documents for detail. A handoff records the supplied context, without claiming that the model followed it.
 
 Planning consumes the existing stage allowances. The startup flag authorizes estimated reservations within the run budget. Actual charges depend on the provider. Scoped policies must allow handoffs for roles consuming earlier plans. The workflow shares bounded artifacts sequentially. It requires a live provider for custom ideas. The offline exercise still uses its fixed fixture.
+
+### Static review evidence
+
+During live review a deterministic gate checks changed `index.html` pages for a title and a body or main element. It reads at most 12 staged pages of 128,000 bytes each under Reviewer read policy. It never serves or executes HTML. No matching page means no additional content reads. The gate adds zero inference tokens. Inspect `GUARDRAILS-N.md` for the current attempt. Failures enter the bounded developer repair loop before model review.
+
+For a deliberately different document structure only, inspect the patch and obtain the staged tree with `git -C .factory/runs/RUN_ID/project write-tree`. At test approval use `./shipfactory approve RUN_ID test --accept-static-layout TREE` to record a human layout exception on that tree and attempt. **This also authorizes the configured project tests.** Missing read permission, size limits, test failures, credential checks and independent review still block delivery. The static gate does not assess rendered behavior.
