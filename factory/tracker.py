@@ -1,5 +1,7 @@
 """Explicit, deterministic issue claims and safe status updates."""
 import json
+import os
+import stat
 from pathlib import Path
 import re
 import sqlite3
@@ -54,7 +56,7 @@ class GitHub:
             raise ValueError("Use owner/repo.")
         if project and not re.fullmatch(r"[A-Za-z0-9-]+/[1-9][0-9]*", project):
             raise ValueError("Use --project OWNER/NUMBER.")
-        self.repo = repo
+        self.repo = repo.casefold()
         self.project = project
         self.project_field = project_field
         self.project_ready = project_ready
@@ -77,7 +79,7 @@ class GitHub:
                          "--paginate", "--slurp")
         return [item["number"] for page in pages for item in page
                 if "pull_request" not in item and not item["assignees"]
-                and not any(label["name"] == "blocked" for label in item["labels"])]
+                and not any(label["name"].casefold() == "blocked" for label in item["labels"])]
 
     def ready_from_project(self):
         owner, number = self.project.split("/")
@@ -101,7 +103,7 @@ class GitHub:
                     continue
                 labels = issue["labels"]
                 if (issue["assignees"]["totalCount"] or labels["pageInfo"]["hasNextPage"]
-                        or any(label["name"] == "blocked" for label in labels["nodes"])):
+                        or any(label["name"].casefold() == "blocked" for label in labels["nodes"])):
                     continue
                 eligible[issue["number"]] = issue["createdAt"]
         return sorted(eligible, key=lambda number: (eligible[number], number))
@@ -125,10 +127,24 @@ class GitHub:
 
 def database(path):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = path.parent.resolve() / path.name
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid():
+            raise ValueError("Choose a private regular lease database.")
+        if info.st_mode & 0o077:
+            raise ValueError("Set your lease database permissions to 0600 before opening it.")
+    finally:
+        os.close(fd)
     connection = sqlite3.connect(path, timeout=10)
     connection.execute("""CREATE TABLE IF NOT EXISTS leases (
         repo TEXT, issue INTEGER, token TEXT, expires INTEGER, run_id TEXT,
         PRIMARY KEY (repo, issue))""")
+    connection.execute("""CREATE TABLE IF NOT EXISTS completed (
+        repo TEXT COLLATE NOCASE, issue INTEGER, run_id TEXT, PRIMARY KEY(repo, issue))""")
+    connection.execute("""CREATE TABLE IF NOT EXISTS receipts (
+        receipt TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL)""")
     return connection
 
 
@@ -137,17 +153,31 @@ def claim(tracker, db, ttl, now):
     for issue in tracker.ready():
         token = uuid.uuid4().hex
         with db:
-            db.execute("DELETE FROM leases WHERE repo=? AND issue=? AND expires<=?",
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM completed WHERE repo=? AND issue=?", (tracker.repo, issue)).fetchone():
+                continue
+            db.execute("DELETE FROM leases WHERE repo=? COLLATE NOCASE AND issue=? AND expires<=?",
                        (tracker.repo, issue, now))
+            if db.execute("SELECT 1 FROM leases WHERE repo=? COLLATE NOCASE AND issue=?",
+                          (tracker.repo, issue)).fetchone():
+                continue
             result = db.execute("INSERT OR IGNORE INTO leases VALUES (?, ?, ?, ?, NULL)",
                                 (tracker.repo, issue, token, now + ttl))
             if result.rowcount:
-                return {"issue": issue, "lease": token, "expires": now + ttl}
+                db.execute("DELETE FROM receipts WHERE token NOT IN (SELECT token FROM leases)")
+                receipt = uuid.uuid4().hex
+                db.execute("INSERT INTO receipts VALUES (?, ?)", (receipt, token))
+                return {"issue": issue, "lease": f"local-{receipt}", "expires": now + ttl}
     return None
 
 
 def renew(db, repo, issue, token, now, ttl):
-    result = db.execute("UPDATE leases SET expires=? WHERE repo=? AND issue=? AND token=? AND expires>?",
+    if re.fullmatch(r"local-[0-9a-f]{32}", token):
+        row = db.execute("SELECT token FROM receipts WHERE receipt=?", (token[6:],)).fetchone()
+        if not row:
+            raise ValueError("Lease has expired or belongs to a different worker.")
+        token = row[0]
+    result = db.execute("UPDATE leases SET expires=? WHERE repo=? COLLATE NOCASE AND issue=? AND token=? AND expires>?",
                         (now + ttl, repo, issue, token, now))
     if result.rowcount != 1:
         raise ValueError("Lease has expired or belongs to a different worker.")
@@ -157,17 +187,21 @@ def sync(tracker, db, state, token, now, ttl):
     run_id = state.get("id", "")
     issue = state.get("issue")
     status = state.get("status")
-    if (state.get("github") != tracker.repo or not re.fullmatch(r"[a-f0-9]{12}", run_id)
+    if (str(state.get("github")).casefold() != tracker.repo.casefold() or not re.fullmatch(r"[a-f0-9]{12}", run_id)
             or type(issue) is not int or issue < 1 or status not in STATUS):
         raise ValueError("Use a tracked run from the selected repository.")
     with db:
         renew(db, tracker.repo, issue, token, now, ttl)
-        lease = db.execute("SELECT run_id FROM leases WHERE repo=? AND issue=?",
+        lease = db.execute("SELECT run_id FROM leases WHERE repo=? COLLATE NOCASE AND issue=?",
                            (tracker.repo, issue)).fetchone()
         if lease[0] and lease[0] != run_id:
             raise ValueError("This lease already belongs to another run.")
-        db.execute("UPDATE leases SET run_id=? WHERE repo=? AND issue=?", (run_id, tracker.repo, issue))
+        db.execute("UPDATE leases SET run_id=? WHERE repo=? COLLATE NOCASE AND issue=?", (run_id, tracker.repo, issue))
+        if db.execute("SELECT 1 FROM completed WHERE repo=? AND issue=?", (tracker.repo, issue)).fetchone():
+            return
         tracker.sync(issue, run_id, status)
+        if status == "complete":
+            db.execute("INSERT INTO completed VALUES (?, ?, ?)", (tracker.repo, issue, run_id))
 
 
 def register(commands):
@@ -181,6 +215,8 @@ def register(commands):
     tracker.add_argument("--ttl", type=int, default=1800)
     modes = tracker.add_subparsers(dest="mode", required=True)
     modes.add_parser("claim")
+    requeue = modes.add_parser("requeue", help="Release a completed local claim for another review")
+    requeue.add_argument("issue", type=int)
     heartbeat = modes.add_parser("heartbeat")
     heartbeat.add_argument("issue", type=int)
     heartbeat.add_argument("--lease", required=True)
@@ -200,6 +236,13 @@ def dispatch(args):
             if args.mode == "claim":
                 selected = claim(tracker, db, args.ttl, now)
                 print(json.dumps(selected) if selected else "No ready issues.")
+            elif args.mode == "requeue":
+                with db:
+                    deleted = db.execute("DELETE FROM completed WHERE repo=? AND issue=?", (tracker.repo, args.issue))
+                    if deleted.rowcount != 1:
+                        raise ValueError("Only completed work can be requeued.")
+                    db.execute("DELETE FROM leases WHERE repo=? COLLATE NOCASE AND issue=?", (tracker.repo, args.issue))
+                print("Released locally. Normal issue readiness still applies.")
             elif args.mode == "heartbeat":
                 with db:
                     renew(db, tracker.repo, args.issue, args.lease, now, args.ttl)
@@ -207,13 +250,13 @@ def dispatch(args):
             else:
                 if not re.fullmatch(r"[a-f0-9]{12}", args.run_id):
                     raise ValueError("Use a run ID.")
-                path = Path(".factory/runs") / args.run_id / "state.json"
-                state = json.loads(path.read_text(encoding="utf-8"))
+                from .dashboard import checkpoint
+                state = checkpoint(args.run_id)
                 if state.get("id") != args.run_id:
                     raise ValueError("Run ID does not match the checkpoint.")
                 sync(tracker, db, state, args.lease, now, args.ttl)
                 print("Issue status synchronized.")
         finally:
             db.close()
-    except (OSError, ValueError, subprocess.TimeoutExpired, sqlite3.Error) as exc:
-        sys.exit(str(exc))
+    except (OSError, ValueError, subprocess.TimeoutExpired, sqlite3.Error, KeyError, TypeError):
+        sys.exit("Tracker unavailable. Check access, lease expiry, checkpoint, queue and private database mode 0600.")
