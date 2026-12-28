@@ -19,8 +19,8 @@ GATES = {*engine.GATES.values(), *engine.PLANNING.values(), "test", "publish"}
 ACTORS = {"Human", *engine.STAGES.values()}
 EVENTS = {
     "repair requested", "dashboard confirmation", "revised", "reserved", "passed", "failed", "approved", "awaiting approval", "paused", "cancelled",
-    "preview exception", "budget_stop", "fix_limit", "budget 50%", "budget 80%", "budget 100%",
-    "kill switch", "actor allowance exceeded", "stage started", "stage ended", "stage error", "rejected",
+    "budget_stop", "fix_limit", "budget 50%", "budget 80%", "budget 100%",
+    "kill switch", "actor allowance exceeded", "stage started", "stage ended", "stage error", "rejected", "preview exception",
 }
 
 
