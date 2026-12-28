@@ -186,3 +186,31 @@ def permitted(capability, *, path=None, argv=None, required=True):
     if denial and required:
         raise Denied(f"{capability} {denial}")
     return not denial
+
+
+def with_managed_layers(config, actors):
+    """Pin additional independently supplied ceilings before the first tool call."""
+    sources = {name: os.getenv("SHIPFACTORY_" + name.upper() + "_POLICY")
+               for name in ("system", "organization", "repository")}
+    if not any(value is not None for value in sources.values()):
+        return config
+    if not config or config.get("version") != 2:
+        raise ValueError("Managed policy requires an explicit version-2 run policy.")
+    layers = dict(config["layers"])
+    caps = dict(config.get("actor_cents", {}))
+    for name, value in sources.items():
+        if value is None:
+            continue
+        path = Path(value)
+        if name in layers or not path.is_absolute() or path.resolve() != path or not path.is_file():
+            raise ValueError("Use distinct layers and absolute regular managed policy files.")
+        extra = load(path, actors)
+        if extra.get("version") != 2 or set(extra["layers"]) != {name}:
+            raise ValueError("Each managed policy must supply only its designated layer.")
+        layers[name] = extra["layers"][name]
+        for actor, cap in extra.get("actor_cents", {}).items():
+            caps[actor] = min(cap, caps.get(actor, cap))
+    combined = load_scoped(dict(version=2, layers=layers, actor_cents=caps), actors)
+    if len(json.dumps(combined)) > 131072:
+        raise ValueError("Combined policy exceeds the dashboard limit.")
+    return combined

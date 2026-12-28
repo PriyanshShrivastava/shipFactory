@@ -4,6 +4,8 @@
 
 ShipFactory turns an idea or an issue into a change on an isolated branch. Inspect the patch before running tests. Once QA and review pass, you can authorize a linked draft PR.
 
+[Managed policy files and manual CI groups](docs/run-policy.md#managed-inputs-and-ci) support role ceilings and bounded, zero-token checks.
+
 ## Quick start
 
 Use Python 3.10+ and Git 2.28+ on macOS, Linux or WSL. Sign in to a supported coding CLI or [configure a provider](#provider-setup-and-diagnostics) before a live run.

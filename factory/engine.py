@@ -489,6 +489,10 @@ def dispatch(args, parser):
                 state["policy"] = args.guided_policy
             elif args.policy:
                 state["policy"] = policy.load(args.policy, set(STAGES.values()))
+            if args.task:
+                config = policy.with_managed_layers(state.get("policy"), set(STAGES.values()))
+                if config:
+                    state["policy"] = config
             if policy.scoped(state) and (not args.task or not args.approve_spend):
                 parser.error("Version-2 policies require a live task and explicit --approve-spend.")
             if policy.scoped(state) and args.provider == "auto":
