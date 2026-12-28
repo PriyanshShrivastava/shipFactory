@@ -73,6 +73,7 @@
       <div class="heading">
         <h2 id="review-title">Stage review</h2>
         <span id="stage-count"></span>
+        <button id="interrupt" hidden>Pause active role</button>
         <button id="current">Current step</button>
         <button id="pair" hidden>Connect browser</button>
       </div>
@@ -115,6 +116,8 @@
         <div class="heading">
           <h2 id="audit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12h5l4-9 4 18 4-9h5"/></svg>Telemetry</h2>
           <span id="result-count"></span>
+          <button id="earlier" hidden>Earlier events</button>
+          <button id="latest" hidden>Latest events</button>
           <button id="export" disabled>Export JSON</button>
           <button id="ndjson" disabled title="Download filtered rows">NDJSON</button>
         </div>

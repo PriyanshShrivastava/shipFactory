@@ -37,6 +37,10 @@ def smoke(page, url, terminal, folder):
     second.close()
     if os.getenv("STAGE_SCREENSHOT"):
         page.locator("#review").screenshot(path=os.environ["STAGE_SCREENSHOT"])
+    if os.getenv("CONTROLS_SCREENSHOT"):
+        panel = page.locator("#requests")
+        panel.get_by_role("button", name="Hold permission").wait_for()
+        panel.screenshot(path=os.environ["CONTROLS_SCREENSHOT"])
     page.locator('[data-stage="BRD"]').click()
     artifact.get_by_text("[redacted]", exact=False).wait_for()
     assert not artifact.locator("img").count() and "sentinel" not in artifact.inner_text()
@@ -90,6 +94,10 @@ Help freelancers see which invoices need a follow-up before the end of the week.
 ### Acceptance criteria
 - A paid invoice leaves the overdue list immediately.
 - The outstanding balance excludes paid invoices."""
+        if os.getenv("CONTROLS_SCREENSHOT"):
+            state["policy"] = {"version": 2, "layers": {"run": [
+                {"actor": "*", "capability": cap, "effect": "allow"}
+                for cap in ("inference", "secret", "network", "spend", "edit", "read", "handoff")]}}
         checkpoint.write_text(json.dumps(state))
         env = {"HOME": str(fixture.root), "PATH": str(fixture.root) + os.pathsep + os.environ["PATH"]}
         proc = subprocess.Popen([sys.executable, CLI, "dashboard", folder.name, "--controls", "--seconds", "90"],
