@@ -10,6 +10,7 @@ from threading import Lock
 from urllib.parse import unquote, urlsplit
 
 from .providers import redact
+from .preview_seed import seed, PACKS, FLAGS
 from .stream import DashboardServer, Feed
 
 ALLOWED = {".html", ".css", ".js", ".json", ".png", ".jpg", ".jpeg", ".webp", ".svg"}
@@ -29,6 +30,8 @@ def snapshot(directory):
             continue
         if path.resolve() != path:
             continue
+        if path.stat().st_nlink != 1:
+            raise ValueError("Preview assets must be single-link files.")
         size += path.stat().st_size
         if size > LIMIT or len(files) >= 200:
             raise ValueError("Use a static preview under 8 MiB with at most 200 files.")
@@ -44,7 +47,7 @@ def snapshot(directory):
 
 
 @contextmanager
-def serve(files, port, *, snapshot=None, submit=None, review=None):
+def serve(files, port, *, snapshot=None, submit=None, review=None, seeded=False):
     feed = Feed(snapshot) if snapshot is not None else None
     actions = Lock()
 
@@ -118,7 +121,7 @@ def serve(files, port, *, snapshot=None, submit=None, review=None):
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            connections = "'self'" if snapshot is not None else "'none'"
+            connections = "'self'" if snapshot is not None or seeded else "'none'"
             self.send_header("Content-Security-Policy",
                              f"default-src 'self'; connect-src {connections}; "
                              "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -141,6 +144,8 @@ def serve(files, port, *, snapshot=None, submit=None, review=None):
 def register(commands):
     parser = commands.add_parser("preview", help="Serve a bounded local static preview")
     parser.add_argument("directory", type=Path, help="Directory containing public or synthetic static fixtures")
+    parser.add_argument("--seed", choices=sorted(PACKS))
+    parser.add_argument("--flag", action="append", choices=sorted(FLAGS), default=[])
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--seconds", type=int, default=300)
 
@@ -150,13 +155,16 @@ def dispatch(args, parser):
         parser.error("Use a valid port and a preview duration of 1–3600 seconds.")
     try:
         directory = args.directory.resolve(strict=True)
-        with serve(snapshot(directory), args.port) as server:
+        if args.directory.is_symlink():
+            raise ValueError("Select a regular preview directory.")
+        files = seed(snapshot(directory), args.seed, args.flag)
+        with serve(files, args.port, seeded=bool(args.seed)) as server:
             print(json.dumps({"url": f"http://127.0.0.1:{server.server_port}/",
                               "expires_in_seconds": args.seconds}), flush=True)
             deadline = time.monotonic() + args.seconds
             while time.monotonic() < deadline:
                 server.handle_request()
-    except (ValueError, OSError) as exc:
-        parser.error(str(exc))
+    except (ValueError, OSError):
+        parser.error("Preview unavailable. Check the directory, safe assets, fixture route and port.")
     except KeyboardInterrupt:
         return

@@ -39,6 +39,8 @@ def visuals():
             with Image.open(base) as before, Image.open(head) as after:
                 diff = ImageChops.difference(before.convert("RGB"), after.convert("RGB"))
                 diff.save(OUT / f"{Path(path).stem}-diff.png")
+        from .seeded import capture as capture_seeded
+        capture_seeded(browser, OUT)
         browser.close()
 
 

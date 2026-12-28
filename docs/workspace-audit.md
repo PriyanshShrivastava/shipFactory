@@ -45,3 +45,11 @@ There is one attempt, no retries, a 256 output token request limit, a 64 KiB res
 Optional `--policy PATH` accepts [version 2 rules](run-policy.md). Every configured layer must permit a capability. A denial takes precedence. The `Auditor` needs `read` for the workspace root (`.`), discovery directories, markers and inspected paths relative to the workspace. Use `repo` set to `local` and omit branch selectors. The `Reviewer` needs `handoff`, `network`, `secret`, `inference` and `spend` for the selected provider. The reviewer allowance further restricts spending. No policy can grant project execution or mutation in audit mode.
 
 Use `SHIPFACTORY_KILL_SWITCH=1` before invocation to deny access. Policy files are loaded at startup. Restart to change grants or interrupt the process to stop the audit. Requests already sent cannot be recalled.
+
+### Reading coverage
+
+The executive summary counts each repository and control pair once. Observed and Review have local evidence. Unknown and Skipped appear in the unassessed list. A low review count with unassessed controls requires follow-up. Priority counts describe configuration review effort. Confidence labels describe evidence quality, without assigning numeric probabilities. Use the per-run reference (for example `R01/audit-environment`) across JSON, HTML, Markdown and the live dashboard.
+
+The environment check uses the last recognized root rule and accounts for direct negations. Complex Git patterns and nested ignore rules still need manual verification. Workflow numbers use sorted filenames without exporting private names. No new paths are inspected, commands executed or tokens spent.
+
+![Synthetic audit coverage and confidence](audit-coverage.png)

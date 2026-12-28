@@ -1,0 +1,9 @@
+body{margin:0;background:#0b1220;color:#eff5ff;font:17px/1.5 system-ui}
+main{max-width:670px;margin:8vh auto;padding:24px}
+header{color:#67e8db;font:14px monospace}
+h1{font-size:42px;letter-spacing:-1.5px;margin:32px 0 0}
+p{color:#b6c7de;margin:2px 0 32px}
+article{display:flex;gap:18px;align-items:center;padding:20px 18px;background:#142035;border:1px solid #283954;border-radius:12px;margin:12px 0}
+b{margin-right:auto}
+em{font:600 14px system-ui;color:#ffda8c}
+.paid{color:#66e0b8}
