@@ -388,3 +388,7 @@ To send a document back to its author, pipe the requested changes to `./shipfact
 Live roles exchange approved plan excerpts, the staged patch and test or review failures. A returned provider call records the sender, receiving role, document category and character count in events.jsonl. Read the local documents for detail. A handoff records the supplied context, without claiming that the model followed it.
 
 Planning consumes the existing stage allowances. The startup flag authorizes estimated reservations within the run budget. Actual charges depend on the provider. Scoped policies must allow handoffs for roles consuming earlier plans. The workflow shares bounded artifacts sequentially. It requires a live provider for custom ideas. The offline exercise still uses its fixed fixture.
+
+### Recover a paused run
+
+Open `./shipfactory dashboard RUN_ID --controls` to retry one eligible paused stage, hold or restore a scoped role permission, or inspect a published draft from a paired tab. Review the requested action in the dashboard terminal. [Recovery, approval boundaries and private evidence](docs/run-dashboard.md#control-a-paused-stage) · [Synthetic controls](docs/run-controls.png)

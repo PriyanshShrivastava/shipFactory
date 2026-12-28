@@ -18,7 +18,7 @@ STATUSES = {"paused", "running", "waiting", *engine.TERMINAL}
 GATES = {*engine.GATES.values(), *engine.PLANNING.values(), "test", "publish"}
 ACTORS = {"Human", *engine.STAGES.values()}
 EVENTS = {
-    "repair requested", "dashboard confirmation", "revised", "reserved", "passed", "failed", "approved", "awaiting approval", "paused", "cancelled",
+    "retry requested", "repair requested", "dashboard confirmation", "revised", "reserved", "passed", "failed", "approved", "awaiting approval", "paused", "cancelled",
     "budget_stop", "fix_limit", "budget 50%", "budget 80%", "budget 100%",
     "kill switch", "actor allowance exceeded", "stage started", "stage ended", "stage error", "rejected",
 }
@@ -42,7 +42,7 @@ def timestamp(value):
         return None
 
 
-DENIALS = {"permission revoked", "kill switch"}
+DENIALS = {"permission revoked", "permission held", "kill switch"}
 for layer in policy.LAYERS:
     DENIALS.update({f"denied by {layer} policy", f"no matching {layer} allowance"})
 
@@ -51,6 +51,11 @@ def permission_event(detail):
     """Project only known policy decisions. Never relay arbitrary checkpoint text."""
     if not isinstance(detail, str) or len(detail) > 160:
         return None
+    for change in ("held", "restored"):
+        prefix, found, target = detail.partition(f" {change} for ")
+        cap = prefix.removeprefix("permission ")
+        if found and prefix.startswith("permission ") and cap in policy.SCOPED and target in engine.STAGES.values():
+            return dict(event=f"permission {change}", capability=cap, target=target)
     prefix, separator, result = detail.partition(": ")
     capability, revoked, target = prefix.removeprefix("permission ").partition(" revoked for ")
     if not prefix.startswith("permission ") or capability not in policy.SCOPED:
@@ -82,7 +87,7 @@ def estimated_tokens(rows):
 
 DOCUMENTS = {"BRD", "PRD", "DESIGN", "ARCHITECTURE", "SPRINT", "TEST_PLAN", "QA_REPORT",
              "REVIEW", "RELEASE", "diff", "failure", "feedback"}
-TRIGGERS = {"run", "approve", "resume", "advance", "reject"}
+TRIGGERS = {"retry", "run", "approve", "resume", "advance", "reject"}
 
 
 def executions(events):
@@ -140,7 +145,18 @@ def role_permissions(state):
                 denied.append(capability)
             else:
                 grants.append(capability)
-        rows.append(dict(actor=actor, grants=grants, conditional=conditional, denied=denied,
+        held = [cap for cap in sorted(policy.SCOPED)
+                if dict(actor=actor, capability=cap) in state.get("held_permissions", [])]
+        scopes = []
+        for layer, rules in sorted(config["layers"].items()):
+            for rule in rules:
+                if rule["actor"] not in {"*", actor}:
+                    continue
+                fields = sorted(set(rule) & {"repo", "provider", "branch", "paths", "argv"})
+                expiry = rule.get("expires")
+                scopes.append(dict(layer=layer, effect=rule["effect"], capability=rule["capability"],
+                                   fields=fields, expires=expiry))
+        rows.append(dict(actor=actor, held=held, scopes=scopes[:100], omitted=max(0, len(scopes)-100), grants=grants, conditional=conditional, denied=denied,
                          cap=count(config.get("actor_cents", {}).get(actor))))
     return rows
 
@@ -247,6 +263,7 @@ def register(commands):
     parser = commands.add_parser("dashboard", help="Inspect a local run in a browser (read-only by default)")
     parser.add_argument("id")
     parser.add_argument("--controls", action="store_true", help="Enable terminal requests and optional browser pairing for planning reviews")
+    parser.add_argument("--preview-port", type=int, help="Link your own trusted loopback preview on this port")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--seconds", type=int, default=900)
 
@@ -258,6 +275,8 @@ def dispatch(args, parser):
         parser.error("Use macOS, Linux or WSL for the dashboard.")
     files = {f"/{name}": (ASSETS / name).read_bytes() for name in ("index.html", "dashboard.css", "network.js", "dashboard.js", "review.js", "review.css")}
 
+    if args.preview_port is not None and (not args.controls or not 1 <= args.preview_port <= 65535):
+        parser.error("Use --controls and a trusted preview port from 1 to 65535.")
     if args.controls and not sys.stdin.isatty():
         parser.error("Dashboard controls require an interactive terminal.")
     controls = None
@@ -275,7 +294,7 @@ def dispatch(args, parser):
         with ThreadPoolExecutor(max_workers=1) as pool:
             if args.controls:
                 from .dashboard_actions import Controls
-                controls = Controls(args.id, read_state, pool, checkpoint)
+                controls = Controls(args.id, read_state, pool, checkpoint, args.preview_port)
             with preview.serve(files, args.port, snapshot=snapshot,
                                submit=controls.submit if controls else None,
                                review=controls.review if controls else None) as server:

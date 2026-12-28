@@ -123,3 +123,54 @@ class StageReview(unittest.TestCase):
                     else:
                         self.assertNotIn(b"Private example", response.read())
                 worker.join(3)
+
+    def test_paired_pull_url_is_pinned_and_private(self):
+        self.pair()
+        self.controls.preview_port = 8080
+        self.state.update(github="team/project", pr_url="https://github.com/team/project/pull/2")
+        self.state["artifacts"]["PR_READY.md"] = "Approved"
+        read = dict(self.request, stage="PR_READY")
+        self.assertEqual(self.controls.review(read)["previewPort"], 8080)
+        self.assertEqual(self.controls.review(read)["pull"], self.state["pr_url"])
+        self.assertNotIn("team/project", json.dumps(dashboard.project_state(self.state)))
+        self.state.update(pr_url="https://github.com/team/other/pull/2")
+        self.assertNotIn("pull", self.controls.review(read))
+
+    def test_hold_restore_and_permanent_denial(self):
+        rule = dict(actor="Developer", capability="edit")
+        self.state.update(policy=dict(version=2, layers=dict(run=[dict(rule, effect="allow", paths=["src/*"])])))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            engine.save(folder, self.state)
+            def apply(action, version):
+                return engine.execute(folder, action, dashboard=True, expected_version=version, **rule)
+            state = apply("hold", 0)
+            self.assertEqual(dashboard.policy.effective(state, **rule, path="src/main.py"), "permission held")
+            self.assertEqual(dashboard.project_state(state)["events"][-1]["event"], "permission held")
+            state = apply("restore", 2)
+            self.assertIsNone(dashboard.policy.effective(state, **rule, path="src/main.py"))
+            self.assertTrue(dashboard.policy.effective(state, **rule, path="other.py"))
+            apply("hold", 4)
+            apply("revoke", 6)
+            with self.assertRaisesRegex(ValueError, "prevents restoration"):
+                apply("restore", 8)
+
+    def test_retry_one_step_without_replaying_tests(self):
+        self.state.update(status="paused", gate=None)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for stage in ["QA_REPORT", "INTAKE", "DESIGN"]:
+                self.state["next"] = stage
+                engine.save(folder, self.state)
+                view = dashboard.project_state(self.state)
+                if stage != "DESIGN":
+                    self.assertNotIn("retry", dashboard_actions.allowed(view))
+                    with self.assertRaises(ValueError):
+                        engine.execute(folder, "retry", dashboard=True, expected_version=0)
+                    continue
+                self.assertIn("retry", dashboard_actions.allowed(view))
+                with patch.object(engine, "advance") as advance:
+                    result = engine.execute(folder, "retry", dashboard=True, expected_version=0)
+                    advance.assert_called_once()
+                    self.assertEqual(result["status"], "paused")
+                    self.assertEqual(dashboard.project_state(result)["executions"][0]["trigger"], "retry")

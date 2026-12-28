@@ -14,7 +14,10 @@ def allowed(view):
         return []
     actions = ["cancel"]
     if view.get("permissions"):
-        actions.append("revoke")
+        actions.extend(["revoke", "hold", "restore"])
+    if (view["status"] == "paused" and not view["gate"] and view.get("next") in engine.STAGES
+            and view["next"] not in {"INTAKE", "QA_REPORT"}):
+        actions.append("retry")
     if view["status"] == "waiting" and view["gate"] in engine.PLANNING.values():
         actions.append("approve")
         if view.get("brainstorm"):
@@ -30,12 +33,13 @@ def confirm(prompt):
 
 
 class Controls:
-    def __init__(self, run_id, read, pool: ThreadPoolExecutor, checkpoint=None):
+    def __init__(self, run_id, read, pool: ThreadPoolExecutor, checkpoint=None, preview_port=None):
         self.run_id = run_id
         self.read = read
         self.pool = pool
         self.pending = None
         self.checkpoint = checkpoint
+        self.preview_port = preview_port
         self.session = None
         self.sequence = 0
 
@@ -83,7 +87,17 @@ class Controls:
             return None
         doc = stage_view.document(state, stage)
         if action == "read":
-            return {"document": doc}
+            result = {"document": doc}
+            if self.preview_port and stage in {"DESIGN", "DEVELOPMENT", "QA_REPORT", "PR_READY"}:
+                result["previewPort"] = self.preview_port
+            if stage == "PR_READY":
+                target, url = state.get("github"), state.get("pr_url")
+                if (isinstance(target, str) and re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+", target)
+                        and len(target) <= 140 and stage_view.sanitize(target) == target
+                        and target.split("/")[1] not in (".", "..") and isinstance(url, str)
+                        and re.fullmatch(r"https://github.com/" + re.escape(target) + r"/pull/[1-9][0-9]{0,9}", url)):
+                    result["pull"] = url
+            return result
         if doc is None or engine.PLANNING.get(stage) != view["gate"]:
             return None
         revision, test = stage_view.validate_decision(view, data)
@@ -122,7 +136,7 @@ class Controls:
         if action not in allowed(view) or data.get("version") != view["version"]:
             return False
         actor, capability = data.get("actor"), data.get("capability")
-        if action == "revoke":
+        if action in {"revoke", "hold", "restore"}:
             if actor not in engine.STAGES.values() or not isinstance(capability, str) or capability not in policy.SCOPED:
                 return False
         elif actor is not None or capability is not None:
@@ -132,11 +146,13 @@ class Controls:
 
     def apply(self, view, action, actor, capability):
         gate = view["gate"]
-        target = f"{actor} {capability}" if action == "revoke" else gate or view["status"]
+        target = f"{actor} {capability}" if actor else gate or view["status"]
+        if action == "retry":
+            target = view["next"]
         request = f"{action} {target}"
         try:
             answer = confirm(f"Run {self.run_id}. Type '{request}' within 45 seconds to confirm. "
-                             "Planning decisions can start provider calls under the run allowance. "
+                             "Planning decisions and retries may spend allowance and edit isolated files. "
                              "Long plans share only their beginning and end with downstream roles.")
             if answer != request:
                 return "Request declined or expired."

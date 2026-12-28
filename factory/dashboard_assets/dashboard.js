@@ -92,12 +92,18 @@ function drawRequests(view) {
   for (const action of view.actions) {
     if (reader.connected() && ["approve", "reject"].includes(action)) continue;
     const captions = {cancel: "Cancel run", approve: "Approve " + label(view.gate),
-      reject: "Request revision", revoke: "Revoke permission"};
+      reject: "Request revision", revoke: "Revoke permission", retry: "Run one step · " + stageNames[view.next]};
     const button = node("button", captions[action]);
     const payload = {action, version: view.version};
+    if (action === "hold" || action === "restore") continue;
     if (action === "revoke") {
       const role = dropdown("Role to restrict", [...new Set(Object.values(view.stages))]);
       const capability = dropdown("Capability to revoke", view.capabilities);
+      for (const operation of ["hold", "restore"]) {
+        const toggle = node("button", operation === "hold" ? "Hold permission" : "Restore held permission");
+        toggle.onclick = () => requestAction({action:operation, version:view.version, actor:role.value, capability:capability.value});
+        controls.append(toggle);
+      }
       button.onclick = () => requestAction({...payload, actor: role.value, capability: capability.value});
     } else {
       button.onclick = () => requestAction(payload);
@@ -206,6 +212,15 @@ function draw(view) {
       node("span", "Allowed · " + (role.grants.join(", ") || "none"), "meta"),
       node("span", "Denied · " + (role.denied.join(", ") || "none"), "meta"));
     if (role.conditional.length) item.append(node("span", "Check path · " + role.conditional.join(", "), "meta"));
+    if (role.held?.length) item.append(node("span", "On hold · " + role.held.join(", "), "meta"));
+    if (role.scopes?.length) {
+      const rules = node("details");
+      rules.append(node("summary","Policy scopes and expiration"));
+      for (const row of role.scopes) rules.append(node("span",
+        [row.layer, row.effect, row.capability, ...row.fields, row.expires].filter(Boolean).join(" · "), "meta"));
+      if (role.omitted) rules.append(node("span",role.omitted + " more rules in the policy file"));
+      item.append(rules);
+    }
     return item;
   }));
   if (view.error) {

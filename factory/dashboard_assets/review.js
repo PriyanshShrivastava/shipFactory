@@ -175,12 +175,26 @@ function createReader() {
     const requestId = ++sequence;
     const output = byId("artifact");
     try {
-      const {document:doc} = await request({action:"read", stage, version:view.version});
+      const {document:doc, pull, previewPort} = await request({action:"read", stage, version:view.version});
       if (requestId !== sequence) return;
       if (!doc) return text("artifact","No document was saved for this step.");
       output.replaceChildren();
       if (doc.limited) output.append(node("p","Private or lengthy content omitted. Check the local original.","warning"));
       displayMarkdown(output, doc.text);
+      if (Number.isInteger(previewPort) && previewPort > 0 && previewPort <= 65535) {
+        const preview = node("a", "Open local preview ↗");
+        preview.href = "http://127.0.0.1:" + previewPort + "/";
+        preview.rel = "noopener noreferrer";
+        preview.target = "_blank";
+        output.append(preview, document.createTextNode("  "));
+      }
+      if (pull) {
+        const link = node("a", "Open draft on GitHub ↗");
+        link.href = pull;
+        link.rel = "noopener noreferrer";
+        link.target = "_blank";
+        output.append(link);
+      }
       if (doc.excerpt) {
         const details = node("details");
         details.append(node("summary","Preview the shorter excerpt sent to downstream roles"),node("pre",doc.excerpt));
