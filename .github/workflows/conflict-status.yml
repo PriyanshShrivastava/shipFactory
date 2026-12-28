@@ -1,0 +1,32 @@
+name: Escalate merge conflicts
+on:
+  pull_request_target:
+    branches: [develop]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  pull-requests: read
+concurrency:
+  group: conflicts-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Inspect GitHub merge metadata only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          REVISION: ${{ github.event.pull_request.head.sha }}
+        run: |
+          for attempt in 1 2 3; do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMBER" --jq '[.head.sha, (.mergeable|tostring)] | join(" ")')
+            [ "${result%% *}" = "$REVISION" ] || exit 0
+            case "${result##* }" in
+              true) exit 0 ;;
+              false) echo "::error::Resolve the topic branch conflict and push again for fresh checks."; exit 1 ;;
+            esac
+            sleep 3
+          done
+          echo "::warning::Merge state unavailable. Inspect this PR manually."
+          exit 1
