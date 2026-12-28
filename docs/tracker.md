@@ -26,3 +26,9 @@ No tracker command runs a provider, reads project source, retries on a timer, or
 To select items from a Projects board, use `./shipfactory tracker --repo owner/repo --project OWNER/NUMBER claim`. The authenticated GitHub CLI needs Projects read access. The command reads all pages and claims the oldest unassigned, open issue in the target repository whose Status is Ready. Archived items, blocked issues, draft items and PRs are skipped. Override the single-select field or option with `--project-field` or `--project-ready`.
 
 A board lookup failure stops the claim. Leases and status sync still use the existing local database and issue comments. Project fields are read-only.
+
+### Completion and recovery
+
+Keep the default label queue unless a Projects board is configured. New claims return a database-local receipt starting with `local-` for the existing `--lease` argument. The random token stays in the owner-only database. Receipts coordinate trusted workers, not independent security principals. Never share receipts or the database. Restrict an existing database to mode 0600 before upgrading. Older receipts from before this upgrade continue until expiry. Repository names are case insensitive.
+
+On successful sync of a completed run, the local coordinator suppresses reclaims even after expiry. No issue is automatically closed. Failed sync can be retried. A maintainer can explicitly run `./shipfactory tracker --repo owner/project requeue 24` to remove the completion record and old claim locally. The issue must still be eligible. This operation performs no remote write and uses no provider or tokens. Separate databases cannot prevent competing claims across hosts.

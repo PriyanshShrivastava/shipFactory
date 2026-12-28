@@ -306,7 +306,7 @@ Use the role guides in order for a supervised change. Each role owns one artifac
 
 The offline engine demonstrates these handoffs with a fixed task. For a custom issue, use the role guides with your coding assistant.
 
-For deterministic issue claims and status updates, see the [tracker guide and permissions table](docs/tracker.md).
+For ready-label claims, status updates and manual requeue after completion, see the [tracker guide and permissions table](docs/tracker.md).
 
 
 ## Contributing

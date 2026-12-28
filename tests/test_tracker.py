@@ -79,3 +79,34 @@ class TrackerTests(unittest.TestCase):
         with patch.object(client, "read_json", side_effect=[{"id": "project-node"}, pages]) as read:
             self.assertEqual(client.ready(), [2, 5])
         self.assertIn("--paginate", read.call_args.args[0])
+
+    def test_expired_receipt_and_completed_run_do_not_replay(self):
+        from unittest.mock import Mock
+        queue = FakeTracker()
+        queue.sync = Mock()
+        state = dict(github="Org/Project", issue=24, id="b"*12, status="complete")
+        with TemporaryDirectory() as tmp, closing(tracker.database(Path(tmp) / "db")) as db:
+            old = tracker.claim(queue, db, 60, 0)["lease"]
+            new = tracker.claim(queue, db, 60, 61)["lease"]
+            self.assertTrue(new.startswith("local-"))
+            with self.assertRaises(ValueError):
+                tracker.sync(queue, db, state, old, 62, 60)
+            queue.sync.assert_not_called()
+            tracker.sync(queue, db, state, new, 62, 60)
+            tracker.sync(queue, db, state, new, 63, 60)
+            queue.sync.assert_called_once_with(24, state["id"], "complete")
+            self.assertIsNone(tracker.claim(queue, db, 60, 250))
+
+    def test_alias_and_remote_failure_are_safe(self):
+        from unittest.mock import Mock
+        queue = FakeTracker()
+        queue.sync = Mock(side_effect=[ValueError("offline"), None])
+        with TemporaryDirectory() as tmp, closing(tracker.database(Path(tmp) / "db")) as db:
+            lease = tracker.claim(queue, db, 60, 0)["lease"]
+            queue.repo = "ORG/project"
+            self.assertIsNone(tracker.claim(queue, db, 60, 1))
+            state = dict(github="org/project", issue=24, id="c"*12, status="complete")
+            with self.assertRaises(ValueError):
+                tracker.sync(queue, db, state, lease, 2, 60)
+            tracker.sync(queue, db, state, lease, 3, 60)
+            self.assertEqual(queue.sync.call_count, 2)
