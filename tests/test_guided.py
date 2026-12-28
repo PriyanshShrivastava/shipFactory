@@ -24,7 +24,10 @@ else:
     prompt = sys.stdin.read()
     if "Stage DEVELOPMENT," in prompt:
         assert "unittest" in prompt
-        print(json.dumps({"files": {"tests/test_total.py": "import unittest\nclass TestTotal(unittest.TestCase):\n    def test_sum(self): self.assertEqual(sum([1,2]), 3)\n"}}))
+        print(json.dumps({"files": {
+            "invoice.py": "def subtotal(price, count):\n    return price * count\n",
+            "tests/test_total.py": "import unittest\nfrom invoice import subtotal\nclass TestTotal(unittest.TestCase):\n    def test_sum(self): self.assertEqual(subtotal(9, 3), 27)\n"
+        }}))
     elif "Stage QA_REPORT," in prompt or "Stage REVIEW," in prompt:
         print('{"passed":true,"report":"verified"}')
     elif "Develop the supplied idea directly" in prompt:
@@ -131,7 +134,7 @@ else:
 ''')
         gh.chmod(0o700)
         answers = "github\ndemo/project\n#42\nbuild\nonce\n" + "approve\n" * 5 + "python\ny\n\n"
-        self.cli("--idea", "Private idea", answers=answers)
+        self.cli("--idea", "Private idea for an invoice subtotal", answers=answers)
         folder, = (self.root / ".factory/runs").iterdir()
         state = json.loads((folder / "state.json").read_text())
         self.assertEqual(state["gate"], "publish")
@@ -142,6 +145,8 @@ else:
         draft = (self.root / "draft").read_text()
         self.assertEqual(draft, state["artifacts"]["PR_READY.md"])
         self.assertIn("Refs #42", draft)
+        self.assertIn("def subtotal", git("-C", "remote.git", "show", state["branch"] + ":invoice.py"))
+        self.assertIn("Ran 1 test", state["artifacts"]["TEST-0.md"])
         self.assertNotIn("Private idea", draft)
         self.assertEqual(git("-C", "remote.git", "rev-parse", state["branch"] + "^{tree}"), state["tree"])
         self.assertEqual(json.loads((folder / "state.json").read_text())["gate"], "merge")
