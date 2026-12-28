@@ -18,7 +18,7 @@ STATUSES = {"paused", "running", "waiting", *engine.TERMINAL}
 GATES = {*engine.GATES.values(), *engine.PLANNING.values(), "test", "publish"}
 ACTORS = {"Human", *engine.STAGES.values()}
 EVENTS = {
-    "repair requested", "dashboard confirmation", "revised", "reserved", "passed", "failed", "approved", "awaiting approval", "paused", "cancelled",
+    "stage interrupted", "retry requested", "repair requested", "dashboard confirmation", "revised", "reserved", "passed", "failed", "approved", "awaiting approval", "paused", "cancelled",
     "budget_stop", "fix_limit", "budget 50%", "budget 80%", "budget 100%",
     "kill switch", "actor allowance exceeded", "stage started", "stage ended", "stage error", "rejected",
 }
@@ -42,7 +42,7 @@ def timestamp(value):
         return None
 
 
-DENIALS = {"permission revoked", "kill switch"}
+DENIALS = {"permission revoked", "permission held", "kill switch"}
 for layer in policy.LAYERS:
     DENIALS.update({f"denied by {layer} policy", f"no matching {layer} allowance"})
 
@@ -51,6 +51,11 @@ def permission_event(detail):
     """Project only known policy decisions. Never relay arbitrary checkpoint text."""
     if not isinstance(detail, str) or len(detail) > 160:
         return None
+    for change in ("held", "restored"):
+        prefix, found, target = detail.partition(f" {change} for ")
+        cap = prefix.removeprefix("permission ")
+        if found and prefix.startswith("permission ") and cap in policy.SCOPED and target in engine.STAGES.values():
+            return dict(event=f"permission {change}", capability=cap, target=target)
     prefix, separator, result = detail.partition(": ")
     capability, revoked, target = prefix.removeprefix("permission ").partition(" revoked for ")
     if not prefix.startswith("permission ") or capability not in policy.SCOPED:
@@ -82,12 +87,11 @@ def estimated_tokens(rows):
 
 DOCUMENTS = {"BRD", "PRD", "DESIGN", "ARCHITECTURE", "SPRINT", "TEST_PLAN", "QA_REPORT",
              "REVIEW", "RELEASE", "diff", "failure", "feedback"}
-TRIGGERS = {"run", "approve", "resume", "advance", "reject"}
+TRIGGERS = {"retry", "run", "approve", "resume", "advance", "reject"}
 
 
-def executions(events):
+def executions(events, active=None):
     rows = []
-    active = None
     for event in events:
         kind = event["event"]
         if (kind == "stage started" and event["stage"] in engine.STAGES
@@ -104,7 +108,7 @@ def executions(events):
                 active["inputs"] += 1
             elif kind in {"passed", "failed", "budget_stop", "kill switch", "actor allowance exceeded"}:
                 active["outcome"] = kind
-            elif kind in {"stage ended", "stage error", "cancelled"}:
+            elif kind in {"stage ended", "stage error", "stage interrupted", "cancelled"}:
                 active["ended"] = event["timestamp"]
                 active["tokens"] = event.get("tokens")
                 active["windows"] = event.get("windows")
@@ -140,16 +144,25 @@ def role_permissions(state):
                 denied.append(capability)
             else:
                 grants.append(capability)
-        rows.append(dict(actor=actor, grants=grants, conditional=conditional, denied=denied,
+        held = [cap for cap in sorted(policy.SCOPED)
+                if dict(actor=actor, capability=cap) in state.get("held_permissions", [])]
+        scopes = []
+        for layer, rules in sorted(config["layers"].items()):
+            for rule in rules:
+                if rule["actor"] not in {"*", actor}:
+                    continue
+                fields = sorted(set(rule) & {"repo", "provider", "branch", "paths", "argv"})
+                expiry = rule.get("expires")
+                scopes.append(dict(layer=layer, effect=rule["effect"], capability=rule["capability"],
+                                   fields=fields, expires=expiry))
+        rows.append(dict(actor=actor, held=held, scopes=scopes[:100], omitted=max(0, len(scopes)-100), grants=grants, conditional=conditional, denied=denied,
                          cap=count(config.get("actor_cents", {}).get(actor))))
     return rows
 
 
-def project_state(state):
-    if not isinstance(state, dict) or not isinstance(state.get("events"), list):
-        raise ValueError("Invalid run checkpoint.")
+def project_events(records):
     events = []
-    for raw in state["events"][-EVENT_LIMIT:]:
+    for raw in records:
         if not isinstance(raw, dict):
             continue
         stamp = timestamp(raw.get("timestamp"))
@@ -196,6 +209,27 @@ def project_state(state):
             "allowance_cents": count(raw.get("allowance_cents")),
             "cost_cents": count(raw.get("cost_cents")),
         })
+    return events
+
+
+def history_page(records, end):
+    start = max(0, end - EVENT_LIMIT)
+    events = project_events(records[start:end])
+    rows = executions(events)
+    # Each attempt belongs to its start page. Complete its summary across
+    # the boundary without returning later events or duplicating attempts.
+    if rows and not rows[-1]["ended"]:
+        for offset in range(end, len(records), EVENT_LIMIT):
+            later = project_events(records[offset:offset + EVENT_LIMIT])
+            if executions(later, rows[-1]) or rows[-1]["ended"]:
+                break
+    return {"events": events, "executions": rows, "before": start}
+
+
+def project_state(state):
+    if not isinstance(state, dict) or not isinstance(state.get("events"), list):
+        raise ValueError("Invalid run checkpoint.")
+    events = project_events(state["events"][-EVENT_LIMIT:])
     reported_state = option(state.get("status"), STATUSES)
     if reported_state is None:
         raise ValueError("Invalid run status.")
@@ -247,6 +281,7 @@ def register(commands):
     parser = commands.add_parser("dashboard", help="Inspect a local run in a browser (read-only by default)")
     parser.add_argument("id")
     parser.add_argument("--controls", action="store_true", help="Enable terminal requests and optional browser pairing for planning reviews")
+    parser.add_argument("--preview-port", type=int, help="Link your own trusted loopback preview on this port")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--seconds", type=int, default=900)
 
@@ -258,6 +293,8 @@ def dispatch(args, parser):
         parser.error("Use macOS, Linux or WSL for the dashboard.")
     files = {f"/{name}": (ASSETS / name).read_bytes() for name in ("index.html", "dashboard.css", "network.js", "dashboard.js", "review.js", "review.css")}
 
+    if args.preview_port is not None and (not args.controls or not 1 <= args.preview_port <= 65535):
+        parser.error("Use --controls and a trusted preview port from 1 to 65535.")
     if args.controls and not sys.stdin.isatty():
         parser.error("Dashboard controls require an interactive terminal.")
     controls = None
@@ -275,7 +312,7 @@ def dispatch(args, parser):
         with ThreadPoolExecutor(max_workers=1) as pool:
             if args.controls:
                 from .dashboard_actions import Controls
-                controls = Controls(args.id, read_state, pool, checkpoint)
+                controls = Controls(args.id, read_state, pool, checkpoint, args.preview_port)
             with preview.serve(files, args.port, snapshot=snapshot,
                                submit=controls.submit if controls else None,
                                review=controls.review if controls else None) as server:

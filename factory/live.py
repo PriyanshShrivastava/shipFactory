@@ -390,6 +390,7 @@ def respond(stage, state, project, guidance=None):
                                model=state.get("selected_model", state["model"]), timeout=state["timeout"],
                                attempt_cents=state["step_cost"], budget_cents=state["step_cost"])
     # Record only inputs to calls that actually returned. Never log prompt contents.
+    cancellation.check()
     state["delivered"] = transfers
     if state.get("brainstorm") and stage in PLANNING_PROMPTS:
         if "PRIVATE KEY-----" in answer or any(not c.isprintable() and c not in "\n\t\r" for c in answer):

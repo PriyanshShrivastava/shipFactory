@@ -176,7 +176,8 @@ def advance(folder, state):
             try:
                 with telemetry.observe(state["events"], actor, stage):
                     if real:
-                        body, passed = live.respond(stage, state, folder / "project", guidance)
+                        with cancellation.interruptible(folder, len(state["events"])):
+                            body, passed = live.respond(stage, state, folder / "project", guidance)
                     else:
                         body, passed = offline.respond(stage, state, folder / "project")
             finally:
@@ -331,6 +332,34 @@ def execute(folder, command, gate=None, step=False, *, actor=None, capability=No
             cancel_state(state)
         elif command in {"revise", "reject", "answer"}:
             revise(state, gate, revision, reject=command == "reject", answer=command == "answer")
+        elif command in {"hold", "restore"}:
+            if (not dashboard or expected_version is None or not policy.scoped(state)
+                    or actor not in STAGES.values() or capability not in policy.SCOPED):
+                raise ValueError("Choose a registered role and capability in a scoped run.")
+            held = state.setdefault("held_permissions", [])
+            rule = dict(actor=actor, capability=capability)
+            if command == "hold" and rule not in held:
+                held.append(rule)
+                kind = "held"
+            elif command == "restore" and rule in held:
+                held.remove(rule)
+                denial = policy.effective(state, actor, capability, argv=state.get("test"),
+                                          summarize_paths=capability in {"read", "edit"})
+                if denial and denial != "path check required":
+                    raise ValueError("Policy prevents restoration.")
+                kind = "restored"
+            else:
+                raise ValueError("Permission state changed.")
+            event(state, f"permission {capability} {kind} for {actor}", "Human", state["next"])
+            save(folder, state)
+            return state
+        elif command == "retry":
+            if (not dashboard or expected_version is None or state["status"] != "paused" or state.get("gate")
+                    or state["next"] not in STAGES or state["next"] in {"QA_REPORT", "INTAKE"}):
+                raise ValueError("This step requires terminal inspection.")
+            event(state, "retry requested", "Human", state["next"])
+            state["status"] = "running"
+            step = True
         elif command == "revoke":
             if not policy.scoped(state) or actor not in {*STAGES.values(), "*"} or capability not in policy.SCOPED:
                 raise ValueError("Revocation requires a version-2 run, registered actor and valid capability.")
@@ -401,6 +430,11 @@ def execute(folder, command, gate=None, step=False, *, actor=None, capability=No
                 with cancellation.scope(folder):
                     advance(folder, state)
                     cancellation.check()
+            except cancellation.StageInterrupted:
+                state["status"] = "paused"
+                event(state, "dashboard confirmation", "Human", stage)
+                event(state, "stage interrupted", actor, stage)
+                event(state, "paused", "Human", stage)
             except cancellation.Cancelled:
                 cancel_state(state)
             except (ValueError, OSError, subprocess.TimeoutExpired, providers.ProviderError, KeyError, TypeError):
