@@ -310,13 +310,21 @@ def revise(state, gate, revision, *, reject=False, answer=False):
     event(state, "revised", "Human", stage)
 
 
+class CheckpointChanged(ValueError):
+    pass
+
+
 def execute(folder, command, gate=None, step=False, *, actor=None, capability=None, revision=None,
             test=None, expected_version=None, dashboard=False, preview_tree=None):
     with locked(folder):
         state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
         if expected_version is not None:
             if expected_version != len(state["events"]) or state["status"] not in {"waiting", "paused"}:
-                raise ValueError("Run changed. Refresh the checkpoint before confirming.")
+                approved = any(e.get("event") == "approved" and e.get("stage") == gate
+                               for e in state["events"][expected_version:])
+                detail = "This checkpoint was already approved." if approved else "No new decision was applied."
+                current = state["gate"] or state["next"] or "none"
+                raise CheckpointChanged(f"Run changed. {detail} Run is {state['status']}. Next step is {current}.")
             if dashboard:
                 event(state, "dashboard confirmation", "Human", state["gate"] or state["next"])
         if command == "status":
@@ -544,7 +552,7 @@ def dispatch(args, parser):
             print(f"Run {run_id} in {folder}", flush=True)
             if state.get("guided"):
                 print(f"Watch in another terminal: ./shipfactory dashboard {run_id}", flush=True)
-                print("Add --controls for private document review and planning decisions in your browser.", flush=True)
+                print("Use --controls in the same shell for planning decisions. Press Enter here to leave a decision pending.", flush=True)
                 event(state, "approved", "Human", "spend")
             save(folder, state)
         else:
@@ -649,6 +657,10 @@ def dispatch(args, parser):
             state = execute(folder, "approve", gate, expected_version=version)
         if state["status"] in {"budget_stop", "fix_limit"}:
             sys.exit(1)
+    except CheckpointChanged as error:
+        print(error, file=sys.stderr)
+        print(f"Check the dashboard or run ./shipfactory status {state['id']}", file=sys.stderr)
+        sys.exit(2)
     except providers.ProviderError as error:
         parser.error(str(error))
     except (ValueError, OSError, subprocess.TimeoutExpired, KeyError, TypeError) as error:

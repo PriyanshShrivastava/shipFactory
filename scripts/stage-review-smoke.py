@@ -3,7 +3,6 @@ import json
 import os
 from pathlib import Path
 import pty
-import re
 import subprocess
 import sys
 
@@ -13,20 +12,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
 from test_guided import CLI, GuidedIntake
 
 
-def smoke(page, url, terminal, folder):
+def smoke(page, url, launch, folder):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.set_default_timeout(7000)
-    page.goto(url, wait_until="domcontentloaded")
+    page.goto(launch, wait_until="domcontentloaded")
     page.locator("#jump-review").click()
+    assert page.url == url and not page.locator("meta[name=local-review]").count()
     assert "Stage review" in page.locator("#detail").inner_text()
     artifact = page.locator("#artifact")
-    assert "Connect" in artifact.inner_text()
-    page.locator("#pair").click()
-    prompt = page.locator("#pair-status")
-    prompt.wait_for()
-    code = re.search(r"Type ([a-f0-9]{6})", prompt.inner_text())[1]
-    os.write(terminal, (code + "\n").encode())
     page.locator("#decision-bar .approve").wait_for()
     assert "invoice" in artifact.inner_text()
     assert "invoice" not in page.request.get(url + "snapshot.json").text()
@@ -41,7 +35,8 @@ def smoke(page, url, terminal, folder):
         panel = page.locator("#requests")
         panel.get_by_role("button", name="Hold permission").wait_for()
         panel.screenshot(path=os.environ["CONTROLS_SCREENSHOT"])
-    page.locator('[data-stage="BRD"]').click()
+    page.locator(".agent").filter(has_text="Business Analyst").click()
+    assert page.locator("#stage-title").inner_text() == "Business requirements"
     artifact.get_by_text("[redacted]", exact=False).wait_for()
     assert not artifact.locator("img").count() and "sentinel" not in artifact.inner_text()
     assert not page.locator("#decision-bar button").count()
@@ -58,6 +53,12 @@ def smoke(page, url, terminal, folder):
         page.locator("#revision").fill(message)
         page.locator("#confirm").click()
         artifact.get_by_text(expected, exact=False).wait_for()
+        if action == "revise":
+            page.get_by_label("Document version").select_option("1")
+            artifact.get_by_text("Sprint 1 · Invoice tracker", exact=False).wait_for()
+            assert not page.locator("#decision-bar button").count()
+            page.get_by_label("Document version").select_option("0")
+            artifact.get_by_text(expected, exact=False).wait_for()
     page.locator("#decision-bar .approve").click()
     assert "Remaining allowance" in page.locator("#consequence").inner_text()
     page.locator("#suite").select_option("python")
@@ -69,7 +70,7 @@ def smoke(page, url, terminal, folder):
     page.locator("#pair").click()
     assert "patch lines" not in artifact.inner_text()
     assert not errors, errors
-    print("Pairing, private documents, mobile layout, four decisions, test gate and lock passed.")
+    print("Private launch, agent click, revisions, private documents, mobile layout, four decisions, test gate and lock passed.")
 
 
 def main():
@@ -99,7 +100,10 @@ Help freelancers see which invoices need a follow-up before the end of the week.
                 {"actor": "*", "capability": cap, "effect": "allow"}
                 for cap in ("inference", "secret", "network", "spend", "edit", "read", "handoff")]}}
         checkpoint.write_text(json.dumps(state))
-        env = {"HOME": str(fixture.root), "PATH": str(fixture.root) + os.pathsep + os.environ["PATH"]}
+        browser_hook = fixture.root / "test-browser"
+        browser_hook.write_text('#!/bin/sh\nprintf "%s" "$1" > "$HOME/launch-url"\n')
+        browser_hook.chmod(0o700)
+        env = {"BROWSER": str(browser_hook) + " %s", "HOME": str(fixture.root), "PATH": str(fixture.root) + os.pathsep + os.environ["PATH"]}
         proc = subprocess.Popen([sys.executable, CLI, "dashboard", folder.name, "--controls", "--seconds", "90"],
                                 cwd=fixture.root, env=env, stdin=slave, stdout=subprocess.PIPE, text=True)
         try:
@@ -107,7 +111,8 @@ Help freelancers see which invoices need a follow-up before the end of the week.
             with sync_playwright() as pw:
                 browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
                 page = browser.new_context(viewport={"width": 1280, "height": 950}).new_page()
-                smoke(page, url, master, folder)
+                launch = (fixture.root / "launch-url").read_text()
+                smoke(page, url, launch, folder)
                 browser.close()
         finally:
             proc.terminate()

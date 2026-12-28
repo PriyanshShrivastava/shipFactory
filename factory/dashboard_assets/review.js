@@ -20,6 +20,14 @@ function createReader() {
   const status = value => text("decision-status", value);
   let view, active, selected, session, connected = false, sequence = 0, pairing = false;
   let latest = new Map();
+  let saved = [], pinned = null;
+  const launch = document.querySelector('meta[name="local-review"]');
+  if (launch) {
+    session = launch.content;
+    launch.remove();
+    history.replaceState(null, "", "/");
+    connected = true;
+  }
 
   async function request(data) {
     const res = await fetch("/review", {method:"POST", cache:"no-store",
@@ -30,7 +38,7 @@ function createReader() {
   }
   function clearPrivate() {
     sequence++;
-    byId("artifact").replaceChildren();
+    for (const id of ["artifact","document-options","document-pages","agent-files"]) byId(id).replaceChildren();
     byId("decision-bar").replaceChildren();
     if (dialog.open) dialog.close();
     field.value = "";
@@ -63,6 +71,7 @@ function createReader() {
   function lock() {
     clearPrivate();
     connected = pairing = false;
+    saved = [];
     historyPage = null;
     byId("interrupt").hidden = true;
     historyButtons();
@@ -200,15 +209,62 @@ function createReader() {
   byId("back").onclick = () => dialog.close();
   dialog.onclose = () => { field.value = ""; byId("confirm").onclick = null; };
 
-  async function showDocument(stage) {
+  function filesFor(stage) {
+    const actor = view.stages[stage];
+    const group = byId("agent-files");
+    group.replaceChildren();
+    const related = Object.keys(titles).filter(key =>
+      view.stages[key] === actor && (saved.includes(key) || latest.has(key)));
+    if (related.length < 2) return;
+    for (const key of related) {
+      const file = node("button", titles[key]);
+      file.setAttribute("aria-pressed", String(stage === key));
+      file.onclick = () => { pinned = key; choose(key); };
+      group.append(file);
+    }
+  }
+
+  async function showDocument(stage, edition = 0, page = 0) {
+    clearPrivate();
+    filesFor(stage);
+    text("artifact", "Loading document…");
     const requestId = ++sequence;
     const output = byId("artifact");
     try {
-      const {document:doc, pull, previewPort} = await request({action:"read", stage, version:view.version});
+      const {document:doc, pull, previewPort, editions, stages, requiredVariable} =
+        await request({action:"read", stage, version:view.version, edition, page});
       if (requestId !== sequence) return;
-      if (!doc) return text("artifact","No document was saved for this step.");
+      saved = stages;
+      filesFor(stage);
+      const retry = byId("request-buttons").querySelector("[data-action=retry]");
+      if (retry) retry.disabled = Boolean(requiredVariable);
+      if (requiredVariable) message("This dashboard needs " + requiredVariable +
+        " for provider calls. Restart it from the terminal where you exported the key. You can still read saved documents.");
+      const options = byId("document-options");
+      if (editions.length > 1) {
+        const selector = node("select");
+        selector.setAttribute("aria-label", "Document version");
+        editions.forEach((name, i) => selector.append(new Option(name, i)));
+        selector.value = String(edition);
+        selector.onchange = () => showDocument(stage, Number(selector.value));
+        options.append(node("span", "Version"), selector);
+      }
+      if (!doc) {
+        const failed = latest.get(stage)?.outcome === "stage error";
+        return text("artifact", failed ? "This step stopped before saving a document. Earlier work is still available." :
+          "No document has been saved for this step yet.");
+      }
       output.replaceChildren();
-      if (doc.limited) output.append(node("p","Private or lengthy content omitted. Check the local original.","warning"));
+      output.scrollTop = 0;
+      if (doc.pages > 1) {
+        const prev = node("button", "Previous"), next = node("button", "Next");
+        prev.disabled = page === 0;
+        next.disabled = page + 1 === doc.pages;
+        prev.onclick = () => showDocument(stage, edition, page - 1);
+        next.onclick = () => showDocument(stage, edition, page + 1);
+        byId("document-pages").append(prev, node("span", "Page " + (page + 1) + " of " + doc.pages), next);
+      }
+      if (doc.masked) output.append(node("p","Sensitive content hidden. Check the local original.","warning"));
       displayMarkdown(output, doc.text);
       if (Number.isInteger(previewPort) && previewPort > 0 && previewPort <= 65535) {
         const preview = node("a", "Open local preview ↗");
@@ -229,10 +285,11 @@ function createReader() {
         details.append(node("summary","Preview the shorter excerpt sent to downstream roles"),node("pre",doc.excerpt));
         output.append(details);
       }
-      if (stage !== gates[view.gate] || view.busy || !view.actions?.includes("approve")) return;
+      if (edition || stage !== gates[view.gate] || view.busy || !view.actions?.includes("approve")) return;
       for (const action of view.brainstorm ? ["approve","revise","answer","reject"] : ["approve"]) {
         const button = node("button", {approve:"Approve", revise:"Revise", answer:"Answer", reject:"Reject"}[action],action);
-        button.onclick = () => decide(action, doc);
+        button.disabled = Boolean(requiredVariable && ["approve", "reject"].includes(action));
+        button.onclick = () => { pinned = null; decide(action, doc); };
         byId("decision-bar").append(button);
       }
     } catch {
@@ -244,7 +301,7 @@ function createReader() {
   function choose(stage, jump = false) {
     clearPrivate();
     selected = stage;
-    const attempt = latest.get(stage);
+    const attempt = latest.get(stage) || (saved.includes(stage) && {actor:view.stages[stage], outcome:"saved", inputs:0});
     byId("artifact").scrollTop = 0;
     for (const item of byId("stage-list").children) item.setAttribute("aria-pressed", String(item.dataset.stage === stage));
     if (!attempt) return;
@@ -256,9 +313,9 @@ function createReader() {
     text("stage-meta", [attempt.actor, stage === active && view.status === "waiting" ? "Awaiting decision" : label(attempt.outcome),
       attempt.tokens != null ? "~" + attempt.tokens + " input tokens" : "", attempt.inputs + " handoffs"].filter(Boolean).join(" · "));
     text("stage-summary", attempt.outcome === "passed" ? descriptions[stage] : "Latest attempt · " + label(attempt.outcome));
-    if (connected && !view.busy) showDocument(stage);
-    else if (!connected) text("artifact", view.actions ? "Connect this browser to read private stage documents and review the current plan." :
-      "Read-only summary. Open the dashboard with --controls to connect privately and review documents.");
+    if (connected) showDocument(stage);
+    else text("artifact", view.manual ? "Use the forwarded browser connection to read documents." :
+      "Summary only. Run the dashboard command in a desktop terminal to open a private document tab.");
     if (jump) {
       byId("stage-title").focus({preventScroll:true});
       byId("review").scrollIntoView({block:"start"});
@@ -271,21 +328,25 @@ function createReader() {
     if (changed) historyPage = null;
     historyButtons();
     const last = view.executions?.at(-1);
-    byId("interrupt").hidden = !(connected && view.status === "running" && view.provider !== "mock"
+    byId("interrupt").hidden = !(connected && view.actions && view.status === "running" && view.provider !== "mock"
       && last?.outcome === "running" && !["INTAKE","PR_READY"].includes(last.stage));
     byId("review").hidden = byId("jump-review").hidden = !view.executions?.length;
-    if (!view.executions?.length) return lock();
+    if (!view.executions?.length) {
+      latest.clear();
+      clearPrivate();
+      return;
+    }
     const stale = changed && dialog.open;
     if (!pairing) message("");
     if (connected) {
-      document.querySelector(".mode").textContent = "Browser paired";
+      document.querySelector(".mode").textContent = view.actions ? "Local controls" : "Read only";
       status(stale ? "Checkpoint changed. Review the latest version." :
         view.busy ? "Updating checkpoint…" : view.action_status || "");
     }
     const pair = byId("pair");
-    pair.hidden = !view.actions;
+    pair.hidden = !connected && !view.manual;
     pair.disabled = pairing || (!connected && view.busy);
-    pair.textContent = connected ? "Lock browser" : "Connect browser";
+    pair.textContent = connected ? "Lock documents" : "Pair forwarded tab";
     latest = new Map(view.executions.map(item => [item.stage,item]));
     active = gates[view.gate] || view.executions.at(-1).stage;
     if (!latest.has(active)) active = view.executions.at(-1).stage;
@@ -297,15 +358,25 @@ function createReader() {
       button.dataset.stage = stage;
       if (stage === active) button.setAttribute("aria-current","step");
       button.append(node("span",titles[stage]),node("small", stage === active && view.status === "waiting" ? "Waiting" : label(item.outcome)));
-      button.onclick = () => choose(stage);
+      button.onclick = () => { pinned = stage; choose(stage); };
       list.append(button);
     }
-    choose(changed || !latest.has(selected) ? active : selected);
+    choose(pinned && latest.has(pinned) ? pinned : changed || !latest.has(selected) ? active : selected);
   }
-  byId("current").onclick = byId("jump-review").onclick = () => choose(active,true);
+  byId("current").onclick = byId("jump-review").onclick = () => { pinned = null; choose(active,true); };
   window.addEventListener("pagehide",lock);
-  return {render, history:() => historyPage, connected:() => connected, focus(actor) {
+  return {render, authorize:payload => connected && !view.manual ? {...payload, session} : payload, history:() => historyPage, connected:() => connected, focus(actor) {
+    if (!view?.executions?.length) return;
     const step = [...latest.values()].reverse().find(item => item.actor === actor);
-    if (step) choose(step.stage);
+    pinned = step?.stage || saved.find(key => view.stages[key] === actor);
+    if (pinned) choose(pinned, connected);
+    else if (!actor || actor === "Human") choose(active, Boolean(actor && connected));
+    else if (connected) {
+      clearPrivate();
+      text("stage-meta", actor);
+      text("stage-title", "No documents yet");
+      text("stage-summary", "This agent has no recorded output in this run.");
+      byId("review").scrollIntoView({block:"start"});
+    }
   }};
 }

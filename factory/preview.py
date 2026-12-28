@@ -47,13 +47,32 @@ def snapshot(directory):
 
 
 @contextmanager
-def serve(files, port, *, snapshot=None, submit=None, review=None, seeded=False):
+def serve(files, port, *, snapshot=None, submit=None, review=None, seeded=False, launch=None):
     feed = Feed(snapshot) if snapshot is not None else None
     actions = Lock()
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
-            if submit is None:
+            if self.path == "/open" and launch is not None:
+                address, port = self.server.server_address
+                if (self.headers.get("Host") != f"{address}:{port}"
+                        or self.headers.get("Origin") != "null"
+                        or self.headers.get("Content-Type") != "application/x-www-form-urlencoded"
+                        or self.headers.get_all("Content-Length") != ["71"]
+                        or "Transfer-Encoding" in self.headers):
+                    self.send_error(403)
+                    return
+                body = self.rfile.read(71)
+                with actions:
+                    session = launch.exchange(body)
+                if not session:
+                    self.send_error(403)
+                    return
+                marker = f'<meta name="local-review" content="{session}">'.encode()
+                page = files["/index.html"].replace(b"</head>", marker + b"</head>", 1)
+                self.send_asset("/index.html", page)
+                return
+            if submit is None and (self.path != "/review" or review is None):
                 self.send_error(501)
                 return
             address, port = self.server.server_address
@@ -116,7 +135,11 @@ def serve(files, port, *, snapshot=None, submit=None, review=None, seeded=False)
             else:
                 self.send_error(404)
                 return
+            self.send_asset(path, data)
+
+        def send_asset(self, path, data):
             self.send_response(200)
+            self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Type", mimetypes.guess_type(path)[0] or "application/octet-stream")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
