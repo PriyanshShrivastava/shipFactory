@@ -355,6 +355,11 @@ Only submit text you may share with the selected provider. Known environment cre
 
 Use `./shipfactory batch RUN_ID_1 RUN_ID_2 --jobs 2` from the runs' original working directory. Each worker advances one existing run in its own checkout. Waiting and terminal runs are left alone. The command prints each run's state so you can open its evidence and act on pending approvals. Budgets, test permissions and publication gates remain per run. Resolve conflicts in a reviewed topic branch.
 
+Before combining branches in a trusted local checkout, run `./shipfactory conflicts PATH FIRST_SHA SECOND_SHA` with full commit IDs and Git 2.38+. This performs a simulated merge in a temporary bare clone. Exit 1 requires manual resolution and new tests. Exit 2 indicates an invalid or unavailable check. Each Git command has a 60-second limit. No branch writes, provider calls or remote access. The manual command copies reachable local history temporarily, so allow disk space for the clone.
+
+Use `./shipfactory supersede OLD_ID NEW_ID` for distinct unpublished runs of the same GitHub issue, base and repository. The first ID is the cancellation target. Check its status before proceeding. Replacement work retains all gates. A push cancels superseded CI jobs and triggers fresh checks. The metadata workflow uses read-only GitHub access and never checks out fork code. It can escalate conflicts for manual resolution. It cannot cancel a process on a separate laptop.
+
+
 ## Brainstorm and approve a build
 
 From a trusted working directory, sign in to a supported CLI and describe your users, constraints and timeline. This example creates a local project. Use an open issue and `--github owner/repo` for draft publication.
