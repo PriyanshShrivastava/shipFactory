@@ -31,7 +31,7 @@ This example permits local intake and then pauses at the business analyst stage 
 ./shipfactory status RUN_ID
 ```
 
-Every configured layer must contribute a matching allow. A matching deny or missing allowance in any layer blocks the operation. Recognized layers are `system`, `organization`, `repository`, `run` and `agent`. All configured layers come from the local policy file. An empty layer denies all actions. The registry in `factory/engine.py` supplies the actor names, and `"actor": "*"` matches all actors.
+Every configured layer must contribute a matching allow. A matching deny or missing allowance in any layer blocks the operation. Recognized layers are `system`, `organization`, `repository`, `run` and `agent`. Additional managed files can supply independent layers. An empty layer denies all actions. The registry in `factory/engine.py` supplies the actor names, and `"actor": "*"` matches all actors.
 
 - Use exact `repo`, `branch` and `provider` values. A repository is `owner/repo` for GitHub, `local` for an existing local checkout or `new` for a new project. Repository names are case-insensitive. The branch selector refers to the configured base branch. Published changes still go to a generated issue branch.
 - Use relative `paths` patterns for `read` and `edit`. Patterns match the full relative path, and `*` can cross directory separators. An edit to an existing file requires both permissions. A denied path blocks the whole edit batch before any file is written.
@@ -54,7 +54,7 @@ The checks are deterministic. They run before dispatch and at tool entry points,
 
 Revocation applies to one actor and capability or to all actors with quoted `"*"`. It persists across resume. Run it from the original working directory. An active step holds the run lock. If the command reports the run busy, retry between steps or after the current step stops. Set `SHIPFACTORY_KILL_SWITCH=1` to pause live operations at the next policy check in that process. A new run is required to grant permissions again.
 
-These permissions govern ShipFactory's tool entry points on trusted projects. The approved test command runs project code under your OS account. An argument allowance gives that command access to any files and network operations the OS permits. Git and provider subprocesses can use local configuration, and earlier handoff artifacts may contain previously authorized excerpts. Use a disposable environment for untrusted code. To stop an entire run, use `cancel`. It can terminate supported local subprocesses. Revoking one permission still takes effect between steps. Centrally administered layers and named CI agent sets need separate implementation.
+These permissions govern ShipFactory's tool entry points on trusted projects. The approved test command runs project code under your OS account. An argument allowance gives that command access to any files and network operations the OS permits. Git and provider subprocesses can use local configuration, and earlier handoff artifacts may contain previously authorized excerpts. Use a disposable environment for untrusted code. To stop an entire run, use `cancel`. It can terminate supported local subprocesses. Revoking one permission still takes effect between steps. Managed inputs and manual CI checks are described below.
 
 ## Legacy policy
 
@@ -65,3 +65,9 @@ Existing files continue to work for both offline and live runs.
 ```
 
 The legacy format controls whole stages. Both formats support cumulative per-role integer cent limits. Roles without a cap still share the run budget.
+
+## Managed inputs and CI
+
+For a new live run the trusted launcher can set `SHIPFACTORY_SYSTEM_POLICY`, `SHIPFACTORY_ORGANIZATION_POLICY` and `SHIPFACTORY_REPOSITORY_POLICY`. Each points to a regular absolute JSON file with version 2, exactly its named layer and optional role cent caps. Use an explicit version-2 run policy. Duplicate layers stop setup. Every layer must allow an operation and the smallest role ceiling wins. Resume uses the pinned snapshot. Protect launcher settings and checkpoint files with OS permissions. An operator controlling the process can change its environment. This is a local trust boundary.
+
+Use `python3 -m factory.agent_sets security compliance review` in a trusted Git checkout. Manual CI selects one group on develop or main with read-only checkout access. QA runs the live-dispatch fixture tests, security checks tracked credentials, compliance checks tracked paths, review checks the latest commit diff and incident exercises release recovery tests. QA and incident execute trusted test code. Other checks read the checkout. No provider, GitHub writes, credential forwarding, deployments or model cost. Duplicate names within one request run once. A failure or 90-second default timeout stops the queue and emits an escalation for a human. UTC JSON lines record starts and outcomes. Set `SHIPFACTORY_KILL_SWITCH=1` to deny new launches.

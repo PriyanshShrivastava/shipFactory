@@ -176,7 +176,8 @@ def advance(folder, state):
             try:
                 with telemetry.observe(state["events"], actor, stage):
                     if real:
-                        body, passed = live.respond(stage, state, folder / "project", guidance)
+                        with cancellation.interruptible(folder, len(state["events"])):
+                            body, passed = live.respond(stage, state, folder / "project", guidance)
                     else:
                         body, passed = offline.respond(stage, state, folder / "project")
             finally:
@@ -310,7 +311,7 @@ def revise(state, gate, revision, *, reject=False, answer=False):
 
 
 def execute(folder, command, gate=None, step=False, *, actor=None, capability=None, revision=None,
-            test=None, expected_version=None, dashboard=False):
+            test=None, expected_version=None, dashboard=False, preview_tree=None):
     with locked(folder):
         state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
         if expected_version is not None:
@@ -331,6 +332,34 @@ def execute(folder, command, gate=None, step=False, *, actor=None, capability=No
             cancel_state(state)
         elif command in {"revise", "reject", "answer"}:
             revise(state, gate, revision, reject=command == "reject", answer=command == "answer")
+        elif command in {"hold", "restore"}:
+            if (not dashboard or expected_version is None or not policy.scoped(state)
+                    or actor not in STAGES.values() or capability not in policy.SCOPED):
+                raise ValueError("Choose a registered role and capability in a scoped run.")
+            held = state.setdefault("held_permissions", [])
+            rule = dict(actor=actor, capability=capability)
+            if command == "hold" and rule not in held:
+                held.append(rule)
+                kind = "held"
+            elif command == "restore" and rule in held:
+                held.remove(rule)
+                denial = policy.effective(state, actor, capability, argv=state.get("test"),
+                                          summarize_paths=capability in {"read", "edit"})
+                if denial and denial != "path check required":
+                    raise ValueError("Policy prevents restoration.")
+                kind = "restored"
+            else:
+                raise ValueError("Permission state changed.")
+            event(state, f"permission {capability} {kind} for {actor}", "Human", state["next"])
+            save(folder, state)
+            return state
+        elif command == "retry":
+            if (not dashboard or expected_version is None or state["status"] != "paused" or state.get("gate")
+                    or state["next"] not in STAGES or state["next"] in {"QA_REPORT", "INTAKE"}):
+                raise ValueError("This step requires terminal inspection.")
+            event(state, "retry requested", "Human", state["next"])
+            state["status"] = "running"
+            step = True
         elif command == "revoke":
             if not policy.scoped(state) or actor not in {*STAGES.values(), "*"} or capability not in policy.SCOPED:
                 raise ValueError("Revocation requires a version-2 run, registered actor and valid capability.")
@@ -347,6 +376,12 @@ def execute(folder, command, gate=None, step=False, *, actor=None, capability=No
         elif command == "approve":
             if state["status"] != "waiting" or gate != state["gate"]:
                 raise ValueError("Approval does not match the current waiting gate. Check status.")
+            if preview_tree is not None:
+                if (gate != "test" or dashboard or not re.fullmatch(r"[0-9a-f]{40,64}", preview_tree)
+                        or state.get("tree") != preview_tree or "provider" not in state):
+                    raise ValueError("Preview exception requires the current staged tree at test approval.")
+                state["preview_exception"] = [preview_tree, state["fixes"]]
+                event(state, "preview exception", "Human", "REVIEW")
             if state.get("guided") and gate == "sprint":
                 state["test"] = live.test_arguments(test)
             elif test is not None:
@@ -401,6 +436,11 @@ def execute(folder, command, gate=None, step=False, *, actor=None, capability=No
                 with cancellation.scope(folder):
                     advance(folder, state)
                     cancellation.check()
+            except cancellation.StageInterrupted:
+                state["status"] = "paused"
+                event(state, "dashboard confirmation", "Human", stage)
+                event(state, "stage interrupted", actor, stage)
+                event(state, "paused", "Human", stage)
             except cancellation.Cancelled:
                 cancel_state(state)
             except (ValueError, OSError, subprocess.TimeoutExpired, providers.ProviderError, KeyError, TypeError):
@@ -446,6 +486,7 @@ def register(commands):
         if name in {"revise", "reject"}:
             command.add_argument("gate", choices=PLANNING.values(), help="Read a replacement or rejection feedback from stdin")
         if name == "approve":
+            command.add_argument("--accept-static-layout", metavar="TREE", help="Accept only title/layout differences on this reviewed tree at the test gate")
             command.add_argument("--test", help="Trusted command for a guided sprint")
             command.add_argument("gate", choices=sorted({*GATES.values(), *PLANNING.values(), "test", "publish"}))
         if name == "resume":
@@ -470,7 +511,7 @@ def dispatch(args, parser):
                 parser.error("Provide --task for live runs.")
             if args.task is None and args.issue is None:
                 args.issue = 1
-            if getattr(args, "guided", None):
+            if getattr(args, "guided", None) and not args.github:
                 args.issue = uuid.uuid4().int % 1_000_000_000 + 1
             if args.issue is None or args.issue < 1 or min(args.budget_cents, args.step_cents, args.max_fixes) < 0:
                 parser.error("Use a positive issue and nonnegative limits.")
@@ -489,6 +530,10 @@ def dispatch(args, parser):
                 state["policy"] = args.guided_policy
             elif args.policy:
                 state["policy"] = policy.load(args.policy, set(STAGES.values()))
+            if args.task:
+                config = policy.with_managed_layers(state.get("policy"), set(STAGES.values()))
+                if config:
+                    state["policy"] = config
             if policy.scoped(state) and (not args.task or not args.approve_spend):
                 parser.error("Version-2 policies require a live task and explicit --approve-spend.")
             if policy.scoped(state) and args.provider == "auto":
@@ -515,6 +560,7 @@ def dispatch(args, parser):
             revision = sys.stdin.read(1801) if args.command in {"revise", "reject"} else None
             state = execute(folder, args.command, getattr(args, "gate", None), getattr(args, "step", False),
                             actor=getattr(args, "actor", None), capability=getattr(args, "capability", None),
+                            preview_tree=getattr(args, "accept_static_layout", None),
                             revision=revision, test=getattr(args, "test", None) if args.command == "approve" else None)
         while True:
             print(summary(state))
@@ -545,6 +591,16 @@ def dispatch(args, parser):
                     break
                 state = execute(folder, "approve", gate, expected_version=version)
                 continue
+            if gate == "publish" and state.get("guided"):
+                terminal.document("Draft for review", state["artifacts"]["PR_READY.md"])
+                print(f"Inspect {folder / 'implementation.patch'} and the test evidence before pushing.")
+                target = f"{state['github']} #{state['issue']}"
+                print(f"Push {state['branch']} and create a draft targeting develop in {target}.")
+                if input("Type publish to confirm, or press Enter to stop: ").strip() != "publish":
+                    break
+                state = execute(folder, "approve", gate, expected_version=version)
+                print("Draft created for human review. Merge and deployment remain manual.")
+                break
             if gate in ("test", "publish"):
                 print("Inspect implementation.patch before authorizing test execution or publication.")
                 break
