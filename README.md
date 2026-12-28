@@ -234,6 +234,8 @@ Run `./shipfactory revoke RUN_ID "Developer" edit` from the run's working direct
 
 ## Local previews
 
+[Try the seeded preview](docs/local-preview.md#seeded-example) with `./shipfactory preview examples/invoice-preview --seed invoices --flag show_totals`.
+
 Use the [local static preview guide](docs/local-preview.md) to review a build with synthetic data and no cloud credentials.
 
 ## Planning and assistant setup
