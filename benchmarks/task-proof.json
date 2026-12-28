@@ -1,0 +1,56 @@
+[
+  {
+    "task": "bugfix",
+    "mode": "baseline",
+    "context_tokens_estimate": 425,
+    "context_time_ms": 0.102,
+    "assertion_passed": true,
+    "provider_calls": 0,
+    "cost_cents": 0
+  },
+  {
+    "task": "bugfix",
+    "mode": "ranked",
+    "context_tokens_estimate": 50,
+    "context_time_ms": 1.059,
+    "assertion_passed": true,
+    "provider_calls": 0,
+    "cost_cents": 0
+  },
+  {
+    "task": "feature",
+    "mode": "baseline",
+    "context_tokens_estimate": 425,
+    "context_time_ms": 0.155,
+    "assertion_passed": true,
+    "provider_calls": 0,
+    "cost_cents": 0
+  },
+  {
+    "task": "feature",
+    "mode": "ranked",
+    "context_tokens_estimate": 46,
+    "context_time_ms": 1.005,
+    "assertion_passed": true,
+    "provider_calls": 0,
+    "cost_cents": 0
+  },
+  {
+    "task": "refactor",
+    "mode": "baseline",
+    "context_tokens_estimate": 425,
+    "context_time_ms": 0.124,
+    "assertion_passed": true,
+    "provider_calls": 0,
+    "cost_cents": 0
+  },
+  {
+    "task": "refactor",
+    "mode": "ranked",
+    "context_tokens_estimate": 51,
+    "context_time_ms": 0.805,
+    "assertion_passed": true,
+    "provider_calls": 0,
+    "cost_cents": 0
+  }
+]

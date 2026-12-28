@@ -86,7 +86,7 @@ Run `./shipfactory share RUN_ID` with the printed ID. Live task text and project
 
 [![Built with ShipFactory](https://img.shields.io/badge/Built_with-ShipFactory-23544e)](https://github.com/PriyanshShrivastava/shipFactory)
 
-See [the reproducible proof and raw measurements](docs/public-proof.md) for the offline run and local context benchmark.
+See [the reproducible proof and raw measurements](docs/public-proof.md) for the offline run, [terminal recording](benchmarks/delivery.cast) and [three scripted task comparisons](benchmarks/task-proof.json).
 
 ## Requirements and setup
 
