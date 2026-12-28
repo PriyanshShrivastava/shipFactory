@@ -391,4 +391,4 @@ Planning consumes the existing stage allowances. The startup flag authorizes est
 
 ### Recover a paused run
 
-Open `./shipfactory dashboard RUN_ID --controls` to retry one eligible paused stage, hold or restore a scoped role permission, or inspect a published draft from a paired tab. Review the requested action in the dashboard terminal. [Recovery, approval boundaries and private evidence](docs/run-dashboard.md#control-a-paused-stage) · [Synthetic controls](docs/run-controls.png)
+Open `./shipfactory dashboard RUN_ID --controls` to pause an active role, page through historical events, retry one eligible paused stage, hold or restore a scoped role permission, or inspect a published draft from a paired tab. Review the requested action in the dashboard terminal. [Recovery, approval boundaries and private evidence](docs/run-dashboard.md#control-a-paused-stage) · [Synthetic controls](docs/run-controls.png)

@@ -166,7 +166,9 @@ function drawLog() {
   const actor = byId("actor").value;
   const kind = byId("event-type").value;
   const severity = byId("severity").value;
-  const rows = snapshot.events.filter(event =>
+  const history = reader.history();
+  const sourceRows = history ? history.events : snapshot.events;
+  const rows = sourceRows.filter(event =>
     (mode !== "skills" || event.skill)
     && (mode !== "tools" || event.tool)
     && (mode !== "handoffs" || event.event === "handoff")
@@ -176,13 +178,13 @@ function drawLog() {
     && (!severity || (severity === "attention") === attention(event))
     && [event.actor, event.stage, stageNames[event.stage], eventLabel(event)].join(" ").toLowerCase().includes(query));
   visibleRows = rows;
-  const suffix = snapshot.events_omitted ? ` · ${snapshot.events_omitted} outside this view` : "";
+  const suffix = history ? " · historical page · " + history.before + " earlier" : snapshot.events_omitted ? ` · ${snapshot.events_omitted} outside this view` : "";
   if (mode === "skills") {
     const sent = rows.filter(row => row.outcome === "sent");
     const overhead = sent.filter(row => row.reason !== "role").reduce((n, row) => n + row.tokens, 0);
     text("result-count", `${sent.length} sent · ~${overhead} extra input tokens${suffix}`);
   } else {
-    text("result-count", `${rows.length} of ${snapshot.events.length} events${suffix}`);
+    text("result-count", `${rows.length} of ${sourceRows.length} events${suffix}`);
   }
   byId("events").replaceChildren(...[...rows].reverse().map(event => {
     const tr = node("tr");

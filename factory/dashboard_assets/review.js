@@ -35,9 +35,38 @@ function createReader() {
     if (dialog.open) dialog.close();
     field.value = "";
   }
+  let historyPage = null;
+  function historyButtons() {
+    byId("earlier").hidden = !connected || !(historyPage ? historyPage.before : view.version > 1000);
+    byId("latest").hidden = !historyPage;
+  }
+  byId("earlier").onclick = async () => {
+    const version = view.version;
+    const before = historyPage ? historyPage.before : version - 1000;
+    try {
+      const page = await request({action:"earlier", version, before});
+      if (!connected || version !== view.version) return;
+      historyPage = page;
+      historyButtons();
+      if (mode === "runs") document.querySelector('[data-view="events"]').click();
+      drawLog();
+    } catch { status("History changed. Reconnect or try again."); }
+  };
+  byId("latest").onclick = () => { historyPage = null; historyButtons(); drawLog(); };
+  byId("interrupt").onclick = async () => {
+    const stage = view.executions.at(-1).stage, version = view.version;
+    if (!window.confirm("Pause " + titles[stage] + "? The current allowance remains reserved. External work may finish.")) return;
+    try {
+      await request({action:"interrupt", stage, version, confirmed:true});
+      status("Pause requested. Verify the stage status before retrying.");
+    } catch { status("The step changed or pairing expired. Check the current stage."); }
+  };
   function lock() {
     clearPrivate();
     connected = pairing = false;
+    historyPage = null;
+    byId("interrupt").hidden = true;
+    historyButtons();
     session = null;
     status("");
     message("");
@@ -48,6 +77,7 @@ function createReader() {
       lock();
       drawRequests(view);
       render(view);
+      drawLog();
       return;
     }
     pairing = true;
@@ -239,6 +269,11 @@ function createReader() {
   function render(next) {
     const changed = view?.version !== next.version || view?.run_id !== next.run_id;
     view = next;
+    if (changed) historyPage = null;
+    historyButtons();
+    const last = view.executions?.at(-1);
+    byId("interrupt").hidden = !(connected && view.status === "running" && view.provider !== "mock"
+      && last?.outcome === "running" && !["INTAKE","PR_READY"].includes(last.stage));
     byId("review").hidden = byId("jump-review").hidden = !view.executions?.length;
     if (!view.executions?.length) return lock();
     const stale = changed && dialog.open;
@@ -270,7 +305,7 @@ function createReader() {
   }
   byId("current").onclick = byId("jump-review").onclick = () => choose(active,true);
   window.addEventListener("pagehide",lock);
-  return {render, connected:() => connected, focus(actor) {
+  return {render, history:() => historyPage, connected:() => connected, focus(actor) {
     const step = [...latest.values()].reverse().find(item => item.actor === actor);
     if (step) choose(step.stage);
   }};

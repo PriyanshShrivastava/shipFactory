@@ -18,7 +18,7 @@ STATUSES = {"paused", "running", "waiting", *engine.TERMINAL}
 GATES = {*engine.GATES.values(), *engine.PLANNING.values(), "test", "publish"}
 ACTORS = {"Human", *engine.STAGES.values()}
 EVENTS = {
-    "retry requested", "repair requested", "dashboard confirmation", "revised", "reserved", "passed", "failed", "approved", "awaiting approval", "paused", "cancelled",
+    "stage interrupted", "retry requested", "repair requested", "dashboard confirmation", "revised", "reserved", "passed", "failed", "approved", "awaiting approval", "paused", "cancelled",
     "budget_stop", "fix_limit", "budget 50%", "budget 80%", "budget 100%",
     "kill switch", "actor allowance exceeded", "stage started", "stage ended", "stage error", "rejected",
 }
@@ -109,7 +109,7 @@ def executions(events):
                 active["inputs"] += 1
             elif kind in {"passed", "failed", "budget_stop", "kill switch", "actor allowance exceeded"}:
                 active["outcome"] = kind
-            elif kind in {"stage ended", "stage error", "cancelled"}:
+            elif kind in {"stage ended", "stage error", "stage interrupted", "cancelled"}:
                 active["ended"] = event["timestamp"]
                 active["tokens"] = event.get("tokens")
                 active["windows"] = event.get("windows")

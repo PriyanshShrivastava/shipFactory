@@ -176,7 +176,8 @@ def advance(folder, state):
             try:
                 with telemetry.observe(state["events"], actor, stage):
                     if real:
-                        body, passed = live.respond(stage, state, folder / "project", guidance)
+                        with cancellation.interruptible(folder, len(state["events"])):
+                            body, passed = live.respond(stage, state, folder / "project", guidance)
                     else:
                         body, passed = offline.respond(stage, state, folder / "project")
             finally:
@@ -429,6 +430,11 @@ def execute(folder, command, gate=None, step=False, *, actor=None, capability=No
                 with cancellation.scope(folder):
                     advance(folder, state)
                     cancellation.check()
+            except cancellation.StageInterrupted:
+                state["status"] = "paused"
+                event(state, "dashboard confirmation", "Human", stage)
+                event(state, "stage interrupted", actor, stage)
+                event(state, "paused", "Human", stage)
             except cancellation.Cancelled:
                 cancel_state(state)
             except (ValueError, OSError, subprocess.TimeoutExpired, providers.ProviderError, KeyError, TypeError):

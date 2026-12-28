@@ -55,7 +55,7 @@ class Controls:
     def review(self, data):
         """Authenticated private POST. No document or session identifier enters the event feed."""
         if not isinstance(data, dict) or set(data) - {
-            "session", "action", "stage", "gate", "confirmed", "version", "revision", "suite"
+            "session", "action", "stage", "gate", "confirmed", "version", "revision", "suite", "before"
         }:
             return None
         session, action = data.get("session"), data.get("action")
@@ -64,7 +64,31 @@ class Controls:
         if action == "lock" and self.session and secrets.compare_digest(session, self.session):
             self.session = None
             return {}
-        if self.pending is not None and not self.pending.done():
+        if action in {"interrupt", "earlier"}:
+            if not self.session or not secrets.compare_digest(session, self.session):
+                return None
+            view = self.read(self.run_id)
+            if type(data.get("version")) is not int or data["version"] != view["version"]:
+                return None
+            if action == "earlier":
+                from .dashboard import EVENT_LIMIT, project_state
+                end = data.get("before")
+                if type(end) is not int or not 0 < end <= view["version"]:
+                    return None
+                state = self.checkpoint(self.run_id)
+                if len(state["events"]) != view["version"]:
+                    return None
+                page = project_state(dict(status="paused", events=state["events"][max(0, end-EVENT_LIMIT):end]))
+                return {"events": page["events"], "before": max(0, end-EVENT_LIMIT)}
+            if (data.get("confirmed") is not True or view["status"] != "running" or view["provider"] == "mock"
+                    or not view["executions"] or view["executions"][-1]["outcome"] != "running"
+                    or data.get("stage") != view["executions"][-1]["stage"]
+                    or data["stage"] in {"INTAKE", "PR_READY"}):
+                return None
+            folder = Path.cwd() / ".factory" / "runs" / self.run_id
+            (folder / f".pause-{view['version']}").mkdir(mode=0o700, exist_ok=True)
+            return {"requested": True}
+        if "before" in data or (self.pending is not None and not self.pending.done()):
             return None
         if action == "pair":
             if set(data) != {"session", "action"}:

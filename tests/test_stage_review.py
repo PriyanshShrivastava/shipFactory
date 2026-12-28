@@ -174,3 +174,41 @@ class StageReview(unittest.TestCase):
                     advance.assert_called_once()
                     self.assertEqual(result["status"], "paused")
                     self.assertEqual(dashboard.project_state(result)["executions"][0]["trigger"], "retry")
+
+    def test_active_interrupt_is_bound_to_the_reserved_attempt(self):
+        from factory import cancellation
+        self.pair()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "cwd", return_value=Path(tmp)):
+            folder = Path(tmp) / ".factory" / "runs" / self.state["id"]
+            folder.mkdir(parents=True)
+            self.state.update(provider="local", task="Plan", step_cost=2, status="paused", gate=None,
+                              next="DESIGN", brainstorm=False)
+            engine.save(folder, self.state)
+            def provider(*args):
+                self.state = json.loads((folder / "state.json").read_text())
+                version = len(self.state["events"])
+                request = dict(self.request, action="interrupt", stage="DESIGN", confirmed=True, version=version)
+                self.assertIsNone(self.controls.review(dict(request, version=version-1)))
+                self.assertIsNone(self.controls.review(dict(request, confirmed=False)))
+                self.assertIsNone(self.controls.review(dict(request, stage="BRD")))
+                self.assertTrue(self.controls.review(request)["requested"])
+                cancellation.check()
+                self.fail("The next stage must not start")
+            with patch.object(engine.live, "respond", side_effect=provider):
+                result = engine.execute(folder, "resume")
+            self.assertEqual((result["next"], result["status"], result["spent"]), ("DESIGN", "paused", 2))
+            self.assertEqual(dashboard.project_state(result)["executions"][-1]["outcome"], "stage interrupted")
+            self.assertFalse(list(folder.glob(".pause-*")))
+
+    def test_historical_page_is_projected_and_versioned(self):
+        self.pair()
+        for _ in range(1200):
+            engine.event(self.state, "passed", "QA", "QA_REPORT")
+        self.state["events"][123]["private"] = "private-fixture"
+        data = dict(self.request, action="earlier", before=200, version=1200)
+        page = self.controls.review(data)
+        self.assertEqual(len(page["events"]), 200)
+        self.assertEqual(page["before"], 0)
+        self.assertNotIn("private-fixture", json.dumps(page))
+        self.assertIsNone(self.controls.review(dict(data, before=-1)))
+        self.assertIsNone(self.controls.review(dict(data, version=1199)))
