@@ -216,3 +216,18 @@ class Audit(unittest.TestCase):
         self.assertIn("audit-license v1 · 0 model tokens", audit.report(view))
         with self.assertRaises(ValueError):
             self.scan(*(flag for name in audit.controls.skill_catalog() for flag in ("--skip-skill", name)))
+
+    def test_control_coverage_and_reinclusion(self):
+        source = self.backend / ".gitignore"
+        source.write_text(".env\n#" + self.private + "\n!/.env\n")
+        view = self.scan("--skip-skill", "audit-ownership")
+        repo = view["repositories"][0]
+        row = next(result for result in repo["checks"] if result["code"] == "environment")
+        self.assertEqual(row["status"], "Review")
+        self.assertIn("line 3", row["evidence"])
+        self.assertIn("R01/audit-ownership", view["coverage"]["unassessed"])
+        self.assertLess(view["coverage"]["assessed"], view["coverage"]["controls"])
+        self.assertIn(row["confidence"], audit.report(view))
+        self.assertNotIn(self.private, audit.report(view))
+        source.write_text("!.env\n/.env\n")
+        self.assertEqual(self.scan()["repositories"][0]["checks"][2]["status"], "Observed")

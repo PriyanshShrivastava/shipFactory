@@ -176,6 +176,13 @@ def scan(target, args, view, update):
     view["phase"] = "Partial" if partial else "Complete"
     if not view["repositories"]:
         view["phase"] = "No repositories"
+    rows = [row for repo in view["repositories"] for row in repo["checks"]]
+    view["coverage"] = {
+        "controls": len(rows),
+        "assessed": sum(row["status"] in {"Observed", "Review"} for row in rows),
+        "review_by_priority": dict(Counter(row["severity"] for row in rows if row["status"] == "Review")),
+        "unassessed": [row["reference"] for row in rows if row["status"] in {"Skipped", "Unknown"}],
+    }
     record(view, "Coordinator", view["phase"])
 
 
@@ -192,9 +199,18 @@ def report(view):
         for item in repo["dependencies"]:
             lines.append(f"- {item['ecosystem']} · {item['manifest']} · {item['lock'] or 'No lock observed'}")
         for row in repo["checks"]:
-            lines += ["", f"### {row['title']} · {row['status']} · {row['severity']}", f"{row['skill']} v{row['version']} · 0 model tokens", row["evidence"]]
+            lines += ["", f"### {row['title']} · {row['status']} · {row['severity']}", f"{row['skill']} v{row['version']} · 0 model tokens", row["evidence"], f"{row['reference']} · {row['confidence']}"]
             if row["status"] == "Review":
                 lines.extend([row["impact"], row["guidance"]])
+    coverage = view.get("coverage")
+    if coverage:
+        lines[3:3] = [
+            f"Assessed {coverage['assessed']} of {coverage['controls']} control results.",
+            "Review priority counts · " + (", ".join(f"{key} {value}" for key, value in
+                sorted(coverage['review_by_priority'].items())) or "None observed"),
+            "Unassessed controls · " + (", ".join(coverage["unassessed"]) or "None"),
+            "Priority reflects configuration follow-up. Missing evidence cannot establish an all-clear.",
+        ]
     lines += ["", "## Activity"]
     lines.extend(f"- {e['at']} · {e['actor']} · {e['action']}" for e in view["events"])
     return "\n".join(lines) + "\n"

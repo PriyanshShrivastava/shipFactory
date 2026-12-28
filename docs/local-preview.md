@@ -15,4 +15,12 @@ Use synthetic JSON fixtures and the same public feature flags as the release. Ke
 | Snapshot | Reads explicitly selected static build files | None |
 | Serve | HTTP on loopback until the time limit | None |
 
-Hosted providers, disposable service dependencies, automatic seeding and PR URL publication remain follow-ups.
+Hosted providers, disposable service dependencies and public PR URL publication remain follow-ups.
+
+### Seeded example
+
+Run `./shipfactory preview examples/invoice-preview --seed invoices --flag show_totals --seconds 120`. Open the printed URL. Stop with Ctrl+C or let the preview expire. Run again with `--seed empty` to test the empty state. The public demo reads `/shipfactory-fixture.json`. Both packs live in memory and accept only predefined public boolean flags. Align flags manually with the intended release. The server never queries a production database or a feature service.
+
+Only seeded sessions allow same-origin fetches. Static sessions keep connections disabled. A conflicting fixture route, unsupported flag or exceeded size limit stops startup. CI checks the synthetic total in an isolated browser, blocks external page requests and attaches the screenshot to the PR evidence artifact. No public endpoint is created. A failure stops evidence capture.
+
+![Synthetic seeded invoice example](seeded-preview.png)

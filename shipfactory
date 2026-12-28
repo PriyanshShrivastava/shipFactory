@@ -58,6 +58,13 @@ def main():
     review = commands.add_parser("review", help="Review a local checkout using your signed-in coding assistant")
     review.add_argument("repo", type=Path, nargs="?", default=Path.cwd())
     review.add_argument("--agent", choices=["codex", "claude"], default="codex")
+    replace = commands.add_parser("supersede", help="Cancel an older run for the same GitHub issue")
+    replace.add_argument("old")
+    replace.add_argument("new")
+    check = commands.add_parser("conflicts", help="Check two local commits in a disposable Git repository")
+    check.add_argument("repo", type=Path)
+    check.add_argument("first")
+    check.add_argument("second")
     batch = commands.add_parser("batch", help="Resume independent runs with bounded concurrency")
     batch.add_argument("ids", nargs="+", help="Run IDs from the current working directory")
     batch.add_argument("--jobs", type=int, default=2)
@@ -90,6 +97,18 @@ def main():
         return engine.dispatch(args, parser)
 
     try:
+        if args.command in {"supersede", "conflicts"}:
+            from factory import parallel
+            try:
+                if args.command == "supersede":
+                    print(parallel.supersede(args.old, args.new))
+                elif parallel.conflicts(args.repo, args.first, args.second):
+                    sys.exit("Conflict detected. A maintainer must resolve and re-test the topic branch.")
+                else:
+                    print("Clean simulated merge. Run tests before requesting review.")
+            except (ValueError, OSError, subprocess.TimeoutExpired, KeyError, TypeError):
+                parser.error("Unable to verify the selected runs or commits. Check inputs and Git version.")
+            return
         if args.command == "batch":
             from factory.parallel import resume
 

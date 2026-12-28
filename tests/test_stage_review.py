@@ -123,3 +123,100 @@ class StageReview(unittest.TestCase):
                     else:
                         self.assertNotIn(b"Private example", response.read())
                 worker.join(3)
+
+    def test_paired_pull_url_is_pinned_and_private(self):
+        self.pair()
+        self.controls.preview_port = 8080
+        self.state.update(github="team/project", pr_url="https://github.com/team/project/pull/2")
+        self.state["artifacts"]["PR_READY.md"] = "Approved"
+        read = dict(self.request, stage="PR_READY")
+        self.assertEqual(self.controls.review(read)["previewPort"], 8080)
+        self.assertEqual(self.controls.review(read)["pull"], self.state["pr_url"])
+        self.assertNotIn("team/project", json.dumps(dashboard.project_state(self.state)))
+        self.state.update(pr_url="https://github.com/team/other/pull/2")
+        self.assertNotIn("pull", self.controls.review(read))
+
+    def test_hold_restore_and_permanent_denial(self):
+        rule = dict(actor="Developer", capability="edit")
+        self.state.update(policy=dict(version=2, layers=dict(run=[dict(rule, effect="allow", paths=["src/*"])])))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            engine.save(folder, self.state)
+            def apply(action, version):
+                return engine.execute(folder, action, dashboard=True, expected_version=version, **rule)
+            state = apply("hold", 0)
+            self.assertEqual(dashboard.policy.effective(state, **rule, path="src/main.py"), "permission held")
+            self.assertEqual(dashboard.project_state(state)["events"][-1]["event"], "permission held")
+            state = apply("restore", 2)
+            self.assertIsNone(dashboard.policy.effective(state, **rule, path="src/main.py"))
+            self.assertTrue(dashboard.policy.effective(state, **rule, path="other.py"))
+            apply("hold", 4)
+            apply("revoke", 6)
+            with self.assertRaisesRegex(ValueError, "prevents restoration"):
+                apply("restore", 8)
+
+    def test_retry_one_step_without_replaying_tests(self):
+        self.state.update(status="paused", gate=None)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for stage in ["QA_REPORT", "INTAKE", "DESIGN"]:
+                self.state["next"] = stage
+                engine.save(folder, self.state)
+                view = dashboard.project_state(self.state)
+                if stage != "DESIGN":
+                    self.assertNotIn("retry", dashboard_actions.allowed(view))
+                    with self.assertRaises(ValueError):
+                        engine.execute(folder, "retry", dashboard=True, expected_version=0)
+                    continue
+                self.assertIn("retry", dashboard_actions.allowed(view))
+                with patch.object(engine, "advance") as advance:
+                    result = engine.execute(folder, "retry", dashboard=True, expected_version=0)
+                    advance.assert_called_once()
+                    self.assertEqual(result["status"], "paused")
+                    self.assertEqual(dashboard.project_state(result)["executions"][0]["trigger"], "retry")
+
+    def test_active_interrupt_is_bound_to_the_reserved_attempt(self):
+        from factory import cancellation
+        self.pair()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(Path, "cwd", return_value=Path(tmp)):
+            folder = Path(tmp) / ".factory" / "runs" / self.state["id"]
+            folder.mkdir(parents=True)
+            self.state.update(provider="local", task="Plan", step_cost=2, status="paused", gate=None,
+                              next="DESIGN", brainstorm=False)
+            engine.save(folder, self.state)
+            def provider(*args):
+                self.state = json.loads((folder / "state.json").read_text())
+                version = len(self.state["events"])
+                request = dict(self.request, action="interrupt", stage="DESIGN", confirmed=True, version=version)
+                self.assertIsNone(self.controls.review(dict(request, version=version-1)))
+                self.assertIsNone(self.controls.review(dict(request, confirmed=False)))
+                self.assertIsNone(self.controls.review(dict(request, stage="BRD")))
+                self.assertTrue(self.controls.review(request)["requested"])
+                cancellation.check()
+                self.fail("The next stage must not start")
+            with patch.object(engine.live, "respond", side_effect=provider):
+                result = engine.execute(folder, "resume")
+            self.assertEqual((result["next"], result["status"], result["spent"]), ("DESIGN", "paused", 2))
+            self.assertEqual(dashboard.project_state(result)["executions"][-1]["outcome"], "stage interrupted")
+            self.assertFalse(list(folder.glob(".pause-*")))
+
+    def test_historical_page_is_projected_and_versioned(self):
+        self.pair()
+        for _ in range(1200):
+            engine.event(self.state, "passed", "QA", "QA_REPORT")
+        self.state["events"][123]["private"] = "private-fixture"
+        self.state["events"][199].update(event="stage started", trigger="advance")
+        self.state["events"][200].update(event="reserved", allowance_cents=3)
+        self.state["events"][202].update(event="stage ended", tokens=15)
+        self.state["events"][203].update(event="stage started", trigger="advance")
+        data = dict(self.request, action="earlier", before=200, version=1200)
+        page = self.controls.review(data)
+        self.assertEqual(len(page["events"]), 200)
+        self.assertEqual(page["before"], 0)
+        attempt, = page["executions"]
+        self.assertEqual((attempt["outcome"], attempt["allowance"], attempt["tokens"]), ("passed", 3, 15))
+        self.assertEqual(attempt["ended"], self.state["events"][202]["timestamp"])
+        self.assertEqual(len(dashboard.project_state(self.state)["executions"]), 1)
+        self.assertNotIn("private-fixture", json.dumps(page))
+        self.assertIsNone(self.controls.review(dict(data, before=-1)))
+        self.assertIsNone(self.controls.review(dict(data, version=1199)))
