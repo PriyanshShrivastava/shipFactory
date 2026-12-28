@@ -30,9 +30,10 @@ let mode = "events";
 const documents = {diff: "Staged patch", failure: "Repair request", feedback: "Revision request"};
 
 function showExecutions() {
-  const rows = snapshot.executions;
+  const history = reader.history();
+  const rows = (history || snapshot).executions;
   visibleRows = rows;
-  text("result-count", rows.length ? rows.length + " recorded stage attempts" : "No recorded attempts in this window.");
+  text("result-count", rows.length + " recorded stage attempts" + (history ? " · historical page" : ""));
   byId("executions").replaceChildren(...[...rows].reverse().map(row => {
     const item = node("article");
     const duration = row.ended ? ((Date.parse(row.ended) - Date.parse(row.started)) / 1000).toFixed(2) + "s" : "—";
@@ -92,12 +93,18 @@ function drawRequests(view) {
   for (const action of view.actions) {
     if (reader.connected() && ["approve", "reject"].includes(action)) continue;
     const captions = {cancel: "Cancel run", approve: "Approve " + label(view.gate),
-      reject: "Request revision", revoke: "Revoke permission"};
+      reject: "Request revision", revoke: "Revoke permission", retry: "Run one step · " + stageNames[view.next]};
     const button = node("button", captions[action]);
     const payload = {action, version: view.version};
+    if (action === "hold" || action === "restore") continue;
     if (action === "revoke") {
       const role = dropdown("Role to restrict", [...new Set(Object.values(view.stages))]);
       const capability = dropdown("Capability to revoke", view.capabilities);
+      for (const operation of ["hold", "restore"]) {
+        const toggle = node("button", operation === "hold" ? "Hold permission" : "Restore held permission");
+        toggle.onclick = () => requestAction({action:operation, version:view.version, actor:role.value, capability:capability.value});
+        controls.append(toggle);
+      }
       button.onclick = () => requestAction({...payload, actor: role.value, capability: capability.value});
     } else {
       button.onclick = () => requestAction(payload);
@@ -160,7 +167,9 @@ function drawLog() {
   const actor = byId("actor").value;
   const kind = byId("event-type").value;
   const severity = byId("severity").value;
-  const rows = snapshot.events.filter(event =>
+  const history = reader.history();
+  const sourceRows = history ? history.events : snapshot.events;
+  const rows = sourceRows.filter(event =>
     (mode !== "skills" || event.skill)
     && (mode !== "tools" || event.tool)
     && (mode !== "handoffs" || event.event === "handoff")
@@ -170,13 +179,13 @@ function drawLog() {
     && (!severity || (severity === "attention") === attention(event))
     && [event.actor, event.stage, stageNames[event.stage], eventLabel(event)].join(" ").toLowerCase().includes(query));
   visibleRows = rows;
-  const suffix = snapshot.events_omitted ? ` · ${snapshot.events_omitted} outside this view` : "";
+  const suffix = history ? " · historical page · " + history.before + " earlier" : snapshot.events_omitted ? ` · ${snapshot.events_omitted} outside this view` : "";
   if (mode === "skills") {
     const sent = rows.filter(row => row.outcome === "sent");
     const overhead = sent.filter(row => row.reason !== "role").reduce((n, row) => n + row.tokens, 0);
     text("result-count", `${sent.length} sent · ~${overhead} extra input tokens${suffix}`);
   } else {
-    text("result-count", `${rows.length} of ${snapshot.events.length} events${suffix}`);
+    text("result-count", `${rows.length} of ${sourceRows.length} events${suffix}`);
   }
   byId("events").replaceChildren(...[...rows].reverse().map(event => {
     const tr = node("tr");
@@ -206,6 +215,15 @@ function draw(view) {
       node("span", "Allowed · " + (role.grants.join(", ") || "none"), "meta"),
       node("span", "Denied · " + (role.denied.join(", ") || "none"), "meta"));
     if (role.conditional.length) item.append(node("span", "Check path · " + role.conditional.join(", "), "meta"));
+    if (role.held?.length) item.append(node("span", "On hold · " + role.held.join(", "), "meta"));
+    if (role.scopes?.length) {
+      const rules = node("details");
+      rules.append(node("summary","Policy scopes and expiration"));
+      for (const row of role.scopes) rules.append(node("span",
+        [row.layer, row.effect, row.capability, ...row.fields, row.expires].filter(Boolean).join(" · "), "meta"));
+      if (role.omitted) rules.append(node("span",role.omitted + " more rules in the policy file"));
+      item.append(rules);
+    }
     return item;
   }));
   if (view.error) {

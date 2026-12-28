@@ -124,6 +124,8 @@ def effective(state, actor, capability, *, path=None, argv=None, now=None, summa
     if any((entry["actor"] in (actor, "*") and entry["capability"] == capability)
            for entry in state.get("revoked_permissions", [])):
         return "permission revoked"
+    if {"actor": actor, "capability": capability} in state.get("held_permissions", []):
+        return "permission held"
     if os.getenv("SHIPFACTORY_KILL_SWITCH") == "1":
         return "kill switch"
     now = now or datetime.now(timezone.utc)
