@@ -46,3 +46,4 @@
   #decision-bar button {flex:1}
   #review .heading {padding:12px}
 }
+#artifact a {display:inline-block;color:var(--blue);margin:10px 12px 0 0}
