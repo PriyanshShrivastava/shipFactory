@@ -311,7 +311,7 @@ def revise(state, gate, revision, *, reject=False, answer=False):
 
 
 def execute(folder, command, gate=None, step=False, *, actor=None, capability=None, revision=None,
-            test=None, expected_version=None, dashboard=False):
+            test=None, expected_version=None, dashboard=False, preview_tree=None):
     with locked(folder):
         state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
         if expected_version is not None:
@@ -376,6 +376,12 @@ def execute(folder, command, gate=None, step=False, *, actor=None, capability=No
         elif command == "approve":
             if state["status"] != "waiting" or gate != state["gate"]:
                 raise ValueError("Approval does not match the current waiting gate. Check status.")
+            if preview_tree is not None:
+                if (gate != "test" or dashboard or not re.fullmatch(r"[0-9a-f]{40,64}", preview_tree)
+                        or state.get("tree") != preview_tree or "provider" not in state):
+                    raise ValueError("Preview exception requires the current staged tree at test approval.")
+                state["preview_exception"] = [preview_tree, state["fixes"]]
+                event(state, "preview exception", "Human", "REVIEW")
             if state.get("guided") and gate == "sprint":
                 state["test"] = live.test_arguments(test)
             elif test is not None:
@@ -480,6 +486,7 @@ def register(commands):
         if name in {"revise", "reject"}:
             command.add_argument("gate", choices=PLANNING.values(), help="Read a replacement or rejection feedback from stdin")
         if name == "approve":
+            command.add_argument("--accept-static-layout", metavar="TREE", help="Accept only title/layout differences on this reviewed tree at the test gate")
             command.add_argument("--test", help="Trusted command for a guided sprint")
             command.add_argument("gate", choices=sorted({*GATES.values(), *PLANNING.values(), "test", "publish"}))
         if name == "resume":
@@ -553,6 +560,7 @@ def dispatch(args, parser):
             revision = sys.stdin.read(1801) if args.command in {"revise", "reject"} else None
             state = execute(folder, args.command, getattr(args, "gate", None), getattr(args, "step", False),
                             actor=getattr(args, "actor", None), capability=getattr(args, "capability", None),
+                            preview_tree=getattr(args, "accept_static_layout", None),
                             revision=revision, test=getattr(args, "test", None) if args.command == "approve" else None)
         while True:
             print(summary(state))

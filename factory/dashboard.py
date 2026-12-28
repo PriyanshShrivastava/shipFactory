@@ -20,7 +20,7 @@ ACTORS = {"Human", *engine.STAGES.values()}
 EVENTS = {
     "stage interrupted", "retry requested", "repair requested", "dashboard confirmation", "revised", "reserved", "passed", "failed", "approved", "awaiting approval", "paused", "cancelled",
     "budget_stop", "fix_limit", "budget 50%", "budget 80%", "budget 100%",
-    "kill switch", "actor allowance exceeded", "stage started", "stage ended", "stage error", "rejected",
+    "kill switch", "actor allowance exceeded", "stage started", "stage ended", "stage error", "rejected", "preview exception",
 }
 
 

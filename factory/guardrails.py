@@ -25,3 +25,51 @@ def report(results):
         f"- {name}: {'PASS' if passed else 'FAIL'}. {reason}"
         for name, (passed, reason) in results.items()
     ) + "\n"
+
+
+def preview_check(state, paths, read):
+    """Check changed static entry pages without executing or serving project content."""
+    from html.parser import HTMLParser
+
+    class Page(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.title = self.content = self.in_title = False
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "title":
+                self.in_title = True
+            if tag in ("body", "main"):
+                self.content = True
+
+        def handle_endtag(self, tag):
+            if tag == "title":
+                self.in_title = False
+
+        def handle_data(self, text):
+            if self.in_title and text.strip():
+                self.title = True
+
+    pages = [path for path in paths if path.lower().split("/")[-1] == "index.html"]
+    if not pages:
+        return True, "No static entry page changed."
+    if len(pages) > 12:
+        return False, "Split the change into at most twelve entry pages."
+    failures = 0
+    for path in pages:
+        body = read(path)
+        if body is None or len(body) > 128000:
+            return False, "Preview evidence unavailable or oversized. Review the read scope."
+        page = Page()
+        try:
+            page.feed(body)
+            page.close()
+        except (ValueError, AssertionError):
+            return False, "Unable to parse a static entry page."
+        failures += int(not (page.title and page.content))
+    if failures:
+        override = state.get("preview_exception")
+        if override and override == [state.get("tree"), state["fixes"]]:
+            return True, f"Human exception for {failures} static page checks on this attempt."
+        return False, f"Add a nonempty title and body or main to {failures} static entry pages."
+    return True, f"Verified titles and document structure on {len(pages)} static entry pages."

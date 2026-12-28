@@ -373,10 +373,22 @@ def respond(stage, state, project, guidance=None):
             whitespace_ok = True
         except ValueError:
             whitespace_ok = False
-        results = telemetry.measure("guardrails", guardrails.checks, state, patch,
-                                    [path for path in paths if path], whitespace_ok,
+
+        def read_entry(name):
+            if not policy.permitted("read", path=name, required=False):
+                return None
+            size = int(command(project, "git", "cat-file", "-s", ":" + name))
+            return command(project, "git", "show", ":" + name) if size <= 128000 else None
+
+        def evaluate():
+            results = guardrails.checks(state, patch, [path for path in paths if path], whitespace_ok)
+            results["preview"] = guardrails.preview_check(state, paths, read_entry)
+            return results
+
+        results = telemetry.measure("guardrails", evaluate,
                                     succeeded=lambda checks: all(ok for ok, _ in checks.values()))
         evidence = guardrails.report(results)
+        state["artifacts"][f"GUARDRAILS-{state['fixes']}.md"] = evidence
         state["artifacts"]["GUARDRAILS.md"] = evidence
         if not all(passed for passed, _ in results.values()):
             return evidence, False
