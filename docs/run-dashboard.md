@@ -17,7 +17,7 @@ Open the printed loopback URL. The page streams recorded stage outcomes and the 
 | Provider tools, GitHub access, secrets and external telemetry | None from the dashboard |
 | Tokens and cost | Zero model requests |
 
-The server caps the checkpoint at 8 MiB and shows at most the latest 1,000 events. The omitted count includes events outside that window or unsupported values. It rejects symlinked run path components and non-regular files. The export excludes task text, raw artifacts, URLs, models and command output. Recorded reservations are labelled as such. Live billing stays with the provider.
+The server caps the checkpoint at 8 MiB and shows the latest 1,000 events in the live window. The omitted count includes events outside that window or unsupported values. It rejects symlinked run path components and non-regular files. The export excludes task text, raw artifacts, URLs, models and command output. Recorded reservations are labelled as such. Live billing stays with the provider.
 
 Search the audit log by capability, decision or role. For example, search for `handoff` or choose **permission denied** under Event type. The browser and JSON export include recognized allows, denials, revocations, policy reasons, target roles and occurrence counts. A repeated decision may cover several files. Paths, arguments and policy text stay out of the view. The budget panel totals estimated input tokens for up to 1,000 complete usage rows. Missing or malformed usage leaves the estimate blank.
 
@@ -99,8 +99,26 @@ Editing, answers and regeneration require a brainstorm or guided plan. Approval 
 
 ### Terminal-confirmed requests
 
-**Request a run action** retains terminal confirmation for cancellation of a waiting or paused run and scoped permission revocation. It also supports planning approval and rejection without pairing. Type the exact request in the terminal within 45 seconds. Press Enter to decline. Use the CLI to interrupt an active subprocess.
+**Request a run action** retains terminal confirmation for cancellation of a waiting or paused run and scoped permission revocation. It also supports planning approval and rejection without pairing. Type the exact request in the terminal within 45 seconds. Press Enter to decline. Use the CLI to cancel the whole active run.
 
 Both POST routes require loopback, a matching origin and host, JSON and a dashboard header. Terminal requests are capped at 1 KiB and private requests at 8 KiB. Only one operation can be pending. The paired tab fetches one filtered document at a time, capped at 24,000 characters. The browser renders text without activating links, images or HTML. Private content and pairing values stay out of the event stream and telemetry exports. Viewing stages uses no inference. Use only on a trusted host and browser profile.
 
 For a synthetic browser exercise with Playwright and Chromium installed, run `python3 scripts/stage-review-smoke.py`. Optionally set `CHROMIUM_PATH` to the browser executable and `STAGE_SCREENSHOT` to a PNG destination. The script uses a disposable run and a stub provider.
+
+### Control a paused stage
+
+With `--controls`, **Run one step** asks the server terminal to confirm the exact paused stage. It reserves the normal allowance and can edit the isolated checkout. The engine checks the event version and all policies again. It stops after one stage or at an earlier gate. Inspect intake and QA failures from the terminal because retrying those steps can clone or execute project code. Use **Run controls in your terminal** to continue.
+
+For a scoped run, select a role and capability. **Hold permission** adds a temporary denial. **Restore held permission** removes only that hold and preserves path filters, expiry, other policy layers and permanent revocations. **Revoke permission** remains permanent for this run. Each operation needs a typed terminal confirmation. The Permissions tab shows scope categories and expiry with up to 100 matching role rules. Actual paths, commands and repository names stay private.
+
+On a paired tab, open **Delivery summary** for a direct link to a published draft. It appears only for a matching GitHub repository and numeric PR. Following the link contacts GitHub. The URL stays out of telemetry. Artifact text cannot create links. Use a trusted local preview separately for rendered project content.
+
+Pass `--preview-port 8080` alongside `--controls` to link a separate trusted preview you started on 127.0.0.1. Paired design, development, QA and delivery documents then include **Open local preview**. The dashboard makes no preview requests. Verify the port still belongs to your preview before following the link. Only link sanitized content. For an SSH session forward both ports.
+
+### Inspect earlier events and pause an active role
+
+On a paired tab choose **Earlier events** to page back through the sanitized audit trail 1,000 events at a time. Search and NDJSON export apply to the selected event page. **Latest events** returns to live telemetry. A changed run version also resets history. Executions appear on their start page with results from subsequent pages. The network, approval controls and JSON snapshot stay live.
+
+For an active provider stage, choose **Pause active role** and confirm the specific stage. The request targets only the displayed reservation. Supported local subprocess groups are interrupted at a cancellation checkpoint. A remote request may still finish and incur cost. The recorded allowance stays reserved. Check the resulting status before retrying. A completed step cannot be undone. The editor checks for interruption before applying a returned change. Intake and PR preparation stay outside this control. Use the terminal to cancel an entire run.
+
+![Synthetic recovery controls after pausing the product role](paused-role.png)

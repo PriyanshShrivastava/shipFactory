@@ -34,7 +34,7 @@ def measure(category, operation, *args, succeeded=None, **kwargs):
         result = operation(*args, **kwargs)
         outcome = "success" if succeeded is None or succeeded(result) else "failure"
         return result
-    except cancellation.Cancelled:
+    except (cancellation.Cancelled, cancellation.StageInterrupted):
         outcome = "cancelled"
         raise
     except policy.Denied:

@@ -38,3 +38,18 @@ class PreviewTests(unittest.TestCase):
             (root / "index.html").write_text("password=private-fixture")
             with self.assertRaisesRegex(ValueError, "credential"):
                 snapshot(root)
+
+    def test_synthetic_route_is_bounded_and_opt_in(self):
+        from factory.preview_seed import seed
+        files = {"/index.html": b"example"}
+        payload = seed(files, "empty", ["show_totals"])
+        route = "/shipfactory-fixture.json"
+        self.assertNotIn(route, files)
+        data = json.loads(payload[route])
+        self.assertTrue(data["flags"]["show_totals"])
+        self.assertEqual(data["records"], [])
+        for invalid in [payload, {str(i): b"" for i in range(200)}]:
+            with self.assertRaises(ValueError):
+                seed(invalid, "invoices", [])
+        with self.assertRaises(ValueError):
+            seed(files, None, ["show_totals"])
