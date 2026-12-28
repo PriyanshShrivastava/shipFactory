@@ -11,6 +11,8 @@ STEPS = ("test", "deploy", "smoke", "rollback")
 
 
 def load(path):
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 65536:
+        raise ValueError("Choose a regular plan file up to 64 KiB.")
     plan = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(plan, dict) or set(plan) != set(STEPS):
         raise ValueError("Provide test, deploy, smoke and rollback command arrays.")
@@ -20,7 +22,7 @@ def load(path):
     return plan
 
 
-def run(plan, path, revision, timeout, execute=subprocess.run):
+def run(plan, path, revision, timeout, execute=subprocess.run, before_deploy=None):
     """Create a new evidence file and flush each transition before side effects."""
     with path.open("x", encoding="utf-8") as log:
         def write(step, result):
@@ -43,6 +45,12 @@ def run(plan, path, revision, timeout, execute=subprocess.run):
         if not step("test"):
             write("release", "test failed; deploy skipped")
             return 1
+        if before_deploy:
+            try:
+                before_deploy(revision)
+            except (ValueError, OSError, subprocess.SubprocessError):
+                write("release", "checkout changed; deploy skipped")
+                return 1
         try:
             if step("deploy") and step("smoke"):
                 write("release", "smoke passed")
@@ -52,6 +60,61 @@ def run(plan, path, revision, timeout, execute=subprocess.run):
         restored = step("rollback")
         write("incident", "rollback passed" if restored else "rollback failed; human intervention required")
         return 1
+
+
+def verify_release(revision):
+    def git(*args):
+        return subprocess.check_output(["git", *args], timeout=20, stderr=subprocess.DEVNULL,
+                                       text=True).strip()
+    if (git("rev-parse", "HEAD") != revision or git("status", "--porcelain")
+            or git("rev-parse", "refs/remotes/origin/main") != revision):
+        raise ValueError("Use a clean checkout at the approved origin/main release.")
+    parents = git("rev-list", "--parents", "-1", revision).split()
+    if len(parents) != 3:
+        raise ValueError("Use a two-parent release merge.")
+    git("merge-base", "--is-ancestor", parents[2], "refs/remotes/origin/develop")
+
+
+def narrative(events, revision):
+    """Use only fixed stage names, numeric exit statuses and a checked revision."""
+    outcomes = {e["step"]: e["result"] for e in events if e["step"] in STEPS
+                and (type(e["result"]) is int or e["result"] is None)}
+    lines = ["# Release evidence", "", f"Approved revision `{revision}`", ""]
+    for key in STEPS:
+        status = "Not completed" if key not in outcomes else (
+            "Passed" if outcomes[key] == 0 else "Failed or timed out")
+        lines.append(f"- {key} · {status}")
+    if all(outcomes.get(key) == 0 for key in ("test", "deploy", "smoke")) and "rollback" not in outcomes:
+        lines.extend(["", "## Release notes", "The approved revision passed post-merge tests, deployment and smoke checks.",
+                      "", "## Recording outline", "Show the release revision, demonstrate the approved change on "
+                      "synthetic data, then show the smoke result."])
+    elif any(row.get("result") == "checkout changed; deploy skipped" for row in events):
+        lines.extend(["", "Deployment withheld. Restore the approved checkout and verify release ancestry."])
+    elif outcomes.get("test") != 0:
+        lines.extend(["", "Deployment withheld. Investigate test evidence before a new release."])
+    else:
+        failed = "Smoke verification" if outcomes.get("deploy") == 0 else "Deployment"
+        action = ("Rollback returned success. Verify service health before another attempt."
+                  if outcomes.get("rollback") == 0 else "Recovery unconfirmed. Escalate to the on-call maintainer immediately.")
+        lines.extend(["", "## Incident", f"{failed} did not complete successfully.", action])
+    return "\n".join(lines) + "\n"
+
+
+def release(plan, evidence, revision, timeout):
+    verify_release(revision)
+    if evidence.parent.is_symlink():
+        raise ValueError("Use a regular evidence directory.")
+    if evidence.resolve().is_relative_to(Path.cwd().resolve()):
+        raise ValueError("Keep evidence outside the checkout.")
+    report = evidence.with_name(evidence.name + ".md")
+    if evidence.exists() or evidence.is_symlink():
+        raise ValueError("Choose a new evidence file.")
+    with report.open("x", encoding="utf-8") as stream:
+        result = run(plan, evidence, revision, timeout, before_deploy=verify_release)
+        with evidence.open(encoding="utf-8") as source:
+            events = [json.loads(line) for line in source]
+        stream.write(narrative(events, revision))
+    return result
 
 
 def main():
@@ -64,13 +127,9 @@ def main():
     try:
         if not re.fullmatch("[0-9a-f]{40}", args.approve) or not 1 <= args.timeout <= 600:
             raise ValueError("Use the full commit and a 1–600 second timeout.")
-        head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-        dirty = subprocess.check_output(["git", "status", "--porcelain"], text=True)
-        if head != args.approve or dirty:
-            raise ValueError("Release requires a clean checkout at the approved commit.")
-        return run(load(args.plan), args.evidence, head, args.timeout)
-    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
-        parser.error(str(exc))
+        return release(load(args.plan), args.evidence, args.approve, args.timeout)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        parser.error("Check the approved release merge, local remote refs, trusted plan and new external evidence path.")
 
 
 if __name__ == "__main__":
