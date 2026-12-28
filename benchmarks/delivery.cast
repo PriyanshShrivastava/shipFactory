@@ -1,0 +1,7 @@
+{"version": 2, "width": 82, "height": 16, "title": "ShipFactory offline delivery"}
+[0.421, "o", "Started offline repair     Waiting for prd\r\n"]
+[0.668, "o", "Approved prd               Waiting for architecture\r\n"]
+[1.26, "o", "Approved architecture      Waiting for merge\r\n"]
+[1.51, "o", "Approved merge             Waiting for deploy\r\n"]
+[1.761, "o", "Approved deploy            Complete\r\n"]
+[1.761, "o", "QA passed after one repair. No provider calls.\r\n"]
