@@ -37,7 +37,7 @@ Check the proposed provider, model and allowance before starting.
 
 Choose **settings** in the idea menu or at confirmation to select a signed-in CLI, a compatible local server or an API with [environment credentials](#provider-setup-and-diagnostics). Enter the model identifier for API and local servers. Keep credentials out of the answers. Set the total allowance, per-stage estimate and timeout, then optionally select a [version-2 policy](docs/run-policy.md). The validated policy is copied into this run and survives resume. The example policy deliberately pauses before inference. Use the permissions dashboard to see the decision. A blank policy choice uses the standard gates without additional role restrictions.
 
-For live work, confirm the provider and estimated allowance. Review requirements, product scope, design, architecture and sprint in order. Approve, replace the document, or send feedback to the author. At sprint approval choose Python, Node or a trusted test command. Inspect the patch before agreeing to run project code. Press Enter at a decision to stop, then use **continue** with the printed run ID. Follow progress in another terminal with `./shipfactory dashboard RUN_ID`. To read and edit plans in the browser, add `--controls` and choose **Connect browser**.
+For live work, confirm the provider and estimated allowance. Review requirements, product scope, design, architecture and sprint in order. Approve, replace the document, or send feedback to the author. At sprint approval choose Python, Node or a trusted test command. Inspect the patch before agreeing to run project code. Press Enter at a decision to stop, then use **continue** with the printed run ID. Run `./shipfactory dashboard RUN_ID` in a desktop terminal to open the private read-only tab. Select an agent to see its documents. Add `--controls` in the same shell as your provider setup to make planning decisions.
 
 ### Take a guided idea to a GitHub draft
 
@@ -47,7 +47,7 @@ Start with `./shipfactory --idea "Add an invoice total with rounding tests"`. Ch
 2. Approve or revise the brief, requirements, design, architecture and sprint. Choose a test suite, inspect the staged patch and approve execution separately.
 3. After tests, QA and review pass, inspect the draft and evidence in the run folder. Press Enter to pause or type `publish` to authorize the topic push and draft PR. The draft links the issue with `Refs` until a maintainer verifies coverage. Review the changes for private content before pushing. No merge or deployment is automated.
 
-The local **build** and **brainstorm** choices still use an isolated branch and generated tracking number. They never publish. The [stage review example](docs/stage-review.png) shows a synthetic sprint. Reproduce the entire GitHub path offline with `python3 -m unittest discover -s tests -p test_guided.py`. It uses a local Git remote and simulated provider and GitHub responses.
+The local **build** and **brainstorm** choices still use an isolated branch and generated tracking number. They never publish. The [stage review example](docs/agent-documents.png) shows a synthetic sprint. Reproduce the entire GitHub path offline with `python3 -m unittest discover -s tests -p test_guided.py`. It uses a local Git remote and simulated provider and GitHub responses.
 
 **Change an existing project** using its committed develop branch. Substitute the checkout path and its trusted test command. Use `--base main` for a main-based project.
 
@@ -168,7 +168,7 @@ Use the returned run ID with `./shipfactory dashboard RUN_ID`. The [SQLite histo
 
 ## Inspect a run
 
-From the run's working directory, start `./shipfactory dashboard RUN_ID` and open the printed loopback URL. Mission control streams local changes with Server-Sent Events. For a headless Linux VM, use [SSH port forwarding](docs/run-dashboard.md#watch-a-run-on-a-vm) to keep the dashboard private. Select any agent to inspect its latest stage and filter the telemetry log. Choose **Replay** to see fast attempts in sequence. Replay does no work and spends no tokens. The dashboard is read-only by default.
+From the run's working directory, start `./shipfactory dashboard RUN_ID`. The desktop tab opens automatically. The printed loopback URL shows a summary. Mission control streams local changes with Server-Sent Events. For a headless Linux VM, use [SSH port forwarding](docs/run-dashboard.md#watch-a-run-on-a-vm) to keep the dashboard private. Select any agent to inspect its latest stage and filter the telemetry log. Choose **Replay** to see fast attempts in sequence. Replay does no work and spends no tokens. The dashboard is read-only by default.
 
 ![Active development during a run with a local stub provider](docs/agent-network.png)
 
@@ -186,11 +186,13 @@ Press Enter at the current decision to leave the guided prompt. From the directo
 ./shipfactory dashboard RUN_ID --controls
 ```
 
-Open the printed local URL. Choose **Review step → Connect browser** and type the six characters shown in your tab into that terminal within 45 seconds. Select an earlier stage to read it or **Current step** to decide. On guided plans, **Revise** replaces the draft, **Answer** adds direction, **Reject** requests a new draft and **Approve** advances the run. Confirm the decision in the browser. Approval and rejection can use the existing provider allowance. **Lock browser** clears the displayed document.
+Use the automatically opened tab. Select an agent to jump to its saved documents. Switch between outputs for the same agent, choose a saved version or use **Current step** to decide. A failed stage can have no document. Earlier stages remain available. On guided plans, **Revise** replaces the draft, **Answer** adds direction, **Reject** requests a new draft and **Approve** advances the run. Confirm the decision in the browser. Approval and rejection can use the existing provider allowance. **Lock documents** clears the display. Restart the dashboard to reopen private documents after locking or refreshing. On a VM, use the [SSH instructions](docs/run-dashboard.md#watch-a-run-on-a-vm).
+
+If you already approved in the browser, the old terminal prompt is stale. Check `./shipfactory status RUN_ID` before doing anything else. If the next agent is paused, use `./shipfactory resume RUN_ID --interactive` in a shell with provider access. A retry can reserve another stage allowance. You can read saved documents without a provider key.
 
 Tests, publication, merge and deployment keep their separate CLI gates. Cancellation and permission revocation still require terminal confirmation. [See the controls and privacy guide](docs/run-dashboard.md#local-controls).
 
-![Stage review with a synthetic sprint plan](docs/stage-review.png)
+![Stage review with a synthetic sprint plan](docs/agent-documents.png)
 
 The default server reads one local checkpoint and packaged assets. Browser export contains allowlisted metadata. See the [dashboard guide](docs/run-dashboard.md) for the permissions matrix, limits and browser smoke test.
 
@@ -420,4 +422,4 @@ Planning consumes the existing stage allowances. The startup flag authorizes est
 
 ### Recover a paused run
 
-Open `./shipfactory dashboard RUN_ID --controls` to pause an active role, page through historical events, retry one eligible paused stage, hold or restore a scoped role permission, or inspect a published draft from a paired tab. Review the requested action in the dashboard terminal. [Recovery, approval boundaries and private evidence](docs/run-dashboard.md#control-a-paused-stage) · [Synthetic controls](docs/run-controls.png)
+Open `./shipfactory dashboard RUN_ID --controls` to pause an active role, page through historical events, retry one eligible paused stage, hold or restore a scoped role permission, or inspect a published draft from the private tab. Review the requested action in the dashboard terminal. [Recovery, approval boundaries and private evidence](docs/run-dashboard.md#control-a-paused-stage) · [Synthetic controls](docs/run-controls.png)

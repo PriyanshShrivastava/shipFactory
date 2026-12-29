@@ -67,7 +67,7 @@ async function requestAction(payload) {
   try {
     const response = await fetch("/action", {
       method: "POST", headers: {"Content-Type": "application/json", "X-ShipFactory": "dashboard"},
-      body: JSON.stringify(payload), signal: AbortSignal.timeout(4000)
+      body: JSON.stringify(reader.authorize(payload)), signal: AbortSignal.timeout(4000)
     });
     text("request-status", response.ok ? "Confirm in the dashboard terminal within 45 seconds." :
       "Request declined. Check the latest checkpoint.");
@@ -82,6 +82,10 @@ function drawRequests(view) {
   document.querySelector(".mode").textContent = view.actions ? "Terminal confirmation" : "Read only";
   byId("requests").hidden = !view.actions?.length && !view.action_status;
   text("request-status", view.action_status || "");
+  if (!reader.connected() && !view.manual) {
+    byId("requests").hidden = true;
+    return;
+  }
   if (!view.actions?.length) return;
   function dropdown(caption, values) {
     const select = node("select");
@@ -95,6 +99,7 @@ function drawRequests(view) {
     const captions = {cancel: "Cancel run", approve: "Approve " + label(view.gate),
       reject: "Request revision", revoke: "Revoke permission", retry: "Run one step · " + stageNames[view.next]};
     const button = node("button", captions[action]);
+    button.dataset.action = action;
     const payload = {action, version: view.version};
     if (action === "hold" || action === "restore") continue;
     if (action === "revoke") {

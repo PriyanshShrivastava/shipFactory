@@ -75,16 +75,19 @@
         <span id="stage-count"></span>
         <button id="interrupt" hidden>Pause active role</button>
         <button id="current">Current step</button>
-        <button id="pair" hidden>Connect browser</button>
+        <button id="pair" hidden>Lock documents</button>
       </div>
       <p id="pair-status" role="status"></p>
       <div class="reader">
         <nav id="stage-list" aria-label="Recorded stages"></nav>
         <article>
           <div id="stage-meta"></div>
+          <div id="agent-files" role="group" aria-label="Agent documents"></div>
           <h3 id="stage-title" tabindex="-1"></h3>
           <p id="stage-summary"></p>
+          <div id="document-options"></div>
           <div id="artifact" tabindex="0" aria-label="Stage document"></div>
+          <div id="document-pages"></div>
           <div id="decision-bar"></div>
         </article>
       </div>

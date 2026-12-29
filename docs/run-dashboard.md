@@ -7,12 +7,12 @@ Run from the directory that owns the run checkpoint. Copy the printed run ID, th
 ./shipfactory dashboard RUN_ID
 ```
 
-Open the printed loopback URL. The page streams recorded stage outcomes and the next approval. Filter events by search, actor, event type or severity. The JSON export contains the allowlisted run summary and events. Private stage documents stay out of exports. Expand **Run controls in your terminal** to see the checkpoint instructions and available commands. Choose one in the original working directory. A rejection reads feedback.md and a manual revision reads edited.md. The default browser view never submits actions. The export includes the local run ID. A browser refresh or export does not advance the run.
+Use the private tab opened in a desktop terminal to read saved documents. The printed loopback URL opens a summary. The page streams recorded stage outcomes and the next approval. Filter events by search, actor, event type or severity. The JSON export contains the allowlisted run summary and events. Private stage documents stay out of exports. Expand **Run controls in your terminal** to see the checkpoint instructions and available commands. Choose one in the original working directory. A rejection reads feedback.md and a manual revision reads edited.md. The default browser view never submits actions. The export includes the local run ID. A browser refresh or export does not advance the run.
 
 | Permission | Scope |
 | --- | --- |
 | Filesystem read | Packaged assets and one run's state.json below the working directory |
-| Filesystem writes | None from the server. Export uses an explicit browser download. |
+| Filesystem writes | Desktop launch uses a temporary owner-only file for up to 60 seconds. No checkpoint writes in read-only mode. Export uses an explicit browser download. |
 | Network | Loopback HTTP only, ephemeral port unless specified. Stops after 15 minutes by default. |
 | Provider tools, GitHub access, secrets and external telemetry | None from the dashboard |
 | Tokens and cost | Zero model requests |
@@ -78,15 +78,18 @@ The smoke test uses a disposable offline run with a real failed test and repair.
 
 The default dashboard shows the latest attempt for each recorded step. Choose an agent or a stage for its outcome, input estimate when available and handoff count. **Review step** jumps to the current stage. **Executions** retains the attempt history. Refreshing the page never advances the run.
 
-### Pair a tab for planning decisions
+### Open agent documents
 
-1. Press Enter at the guided decision to leave it pending. Start `./shipfactory dashboard RUN_ID --controls` from the run's working directory in a trusted interactive terminal. Use the same provider login or exported key as the original run. Keep keys out of the browser.
-2. Open the printed loopback URL. Choose **Review step**, then **Connect browser**. Type the six characters shown in your tab into the dashboard terminal within 45 seconds. Press Enter to decline. Pair only a tab you control. Pairing gives this tab access to private planning documents and decisions that can consume the run allowance.
-3. Read the selected step and use **Current step** to return to the pending gate. Check the shorter downstream excerpt for long plans. The latest document for each stage is available. Raw patches and test logs stay in the run folder. Masking is a precaution. Keep secrets out of briefs, documents and feedback.
-4. Confirm each decision in the browser. The engine checks the run version and records the confirmation. A changed checkpoint requires a fresh decision. Leave the server running while work completes. The server defaults to 15 minutes. Set `--seconds 3600` for an hour.
-5. Choose **Lock browser** when done. Refreshing loses the in-memory pairing. A newly confirmed tab replaces the previous pairing. Close old tabs to remove previously displayed content. Stop the server with Ctrl+C.
+1. In an interactive desktop terminal, start `./shipfactory dashboard RUN_ID` for private reading. To also make planning decisions, press Enter at the guided prompt and use `./shipfactory dashboard RUN_ID --controls` in that same shell. Use the provider login or environment you used to start the run. Keep credentials out of the browser.
+2. Select an agent in the automatically opened tab. The reader jumps to its latest output. Switch between the agent's stages and choose **Version** to inspect earlier drafts or attempts. Long documents have page controls. Raw patches and test logs remain in the run directory. A stage that stopped before generating a document shows an explanation.
+3. Select **Current step** for the pending decision. Approval and regeneration may spend the run allowance. If an API variable is missing, restart the dashboard from a configured terminal. Reading, revising and answering remain available. Each decision checks the run version. An older terminal prompt cannot approve the same stage twice.
+4. **Lock documents** clears the private display. Refreshing also drops access. Stop the dashboard with Ctrl+C and restart it for a new private tab. Default lifetime is 15 minutes. Use `--seconds 3600` for an hour.
 
-![Stage review using synthetic invoice data](stage-review.png)
+The desktop launcher writes a single-use form in a private temporary directory. The form expires after 60 seconds. Its one-time challenge is exchanged by POST and discarded. The session stays in tab memory. The launch file contains no run data. Use a trusted browser and machine. Never share the launch file. The printed HTTP address carries no session. A second visitor sees only the summary.
+
+For SSH or `--no-open`, the summary address works without a desktop. With `--controls` in this mode only, select **Pair forwarded tab** and enter its code in the server terminal within 45 seconds. The default desktop flow has no pairing prompt. Noninteractive launches serve summaries only.
+
+![Stage review using synthetic invoice data](agent-documents.png)
 
 | Decision | Effect |
 | --- | --- |
@@ -99,9 +102,9 @@ Editing, answers and regeneration require a brainstorm or guided plan. Approval 
 
 ### Terminal-confirmed requests
 
-**Request a run action** retains terminal confirmation for cancellation of a waiting or paused run and scoped permission revocation. It also supports planning approval and rejection without pairing. Type the exact request in the terminal within 45 seconds. Press Enter to decline. Use the CLI to cancel the whole active run.
+**Request a run action** retains terminal confirmation for cancellation of a waiting or paused run and scoped permission revocation. It also supports planning approval and rejection in forwarded mode. Type the exact request in the terminal within 45 seconds. Press Enter to decline. Use the CLI to cancel the whole active run.
 
-Both POST routes require loopback, a matching origin and host, JSON and a dashboard header. Terminal requests are capped at 1 KiB and private requests at 8 KiB. Only one operation can be pending. The paired tab fetches one filtered document at a time, capped at 24,000 characters. The browser renders text without activating links, images or HTML. Private content and pairing values stay out of the event stream and telemetry exports. Viewing stages uses no inference. Use only on a trusted host and browser profile.
+Both POST routes require loopback, a matching origin and host, JSON and a dashboard header. Terminal requests are capped at 1 KiB and private requests at 8 KiB. Only one operation can be pending. The private tab fetches one filtered page at a time, capped at 24,000 characters plus an optional handoff excerpt. The browser renders text without activating links, images or HTML. Private content and pairing values stay out of the event stream and telemetry exports. Viewing stages uses no inference. Use only on a trusted host and browser profile.
 
 For a synthetic browser exercise with Playwright and Chromium installed, run `python3 scripts/stage-review-smoke.py`. Optionally set `CHROMIUM_PATH` to the browser executable and `STAGE_SCREENSHOT` to a PNG destination. The script uses a disposable run and a stub provider.
 
@@ -111,13 +114,13 @@ With `--controls`, **Run one step** asks the server terminal to confirm the exac
 
 For a scoped run, select a role and capability. **Hold permission** adds a temporary denial. **Restore held permission** removes only that hold and preserves path filters, expiry, other policy layers and permanent revocations. **Revoke permission** remains permanent for this run. Each operation needs a typed terminal confirmation. The Permissions tab shows scope categories and expiry with up to 100 matching role rules. Actual paths, commands and repository names stay private.
 
-On a paired tab, open **Delivery summary** for a direct link to a published draft. It appears only for a matching GitHub repository and numeric PR. Following the link contacts GitHub. The URL stays out of telemetry. Artifact text cannot create links. Use a trusted local preview separately for rendered project content.
+In the private tab, open **Delivery summary** for a direct link to a published draft. It appears only for a matching GitHub repository and numeric PR. Following the link contacts GitHub. The URL stays out of telemetry. Artifact text cannot create links. Use a trusted local preview separately for rendered project content.
 
-Pass `--preview-port 8080` alongside `--controls` to link a separate trusted preview you started on 127.0.0.1. Paired design, development, QA and delivery documents then include **Open local preview**. The dashboard makes no preview requests. Verify the port still belongs to your preview before following the link. Only link sanitized content. For an SSH session forward both ports.
+Pass `--preview-port 8080` alongside `--controls` to link a separate trusted preview you started on 127.0.0.1. Private design, development, QA and delivery documents then include **Open local preview**. The dashboard makes no preview requests. Verify the port still belongs to your preview before following the link. Only link sanitized content. For an SSH session forward both ports.
 
 ### Inspect earlier events and pause an active role
 
-On a paired tab choose **Earlier events** to page back through the sanitized audit trail 1,000 events at a time. Search and NDJSON export apply to the selected event page. **Latest events** returns to live telemetry. A changed run version also resets history. Executions appear on their start page with results from subsequent pages. The network, approval controls and JSON snapshot stay live.
+In the private tab choose **Earlier events** to page back through the sanitized audit trail 1,000 events at a time. Search and NDJSON export apply to the selected event page. **Latest events** returns to live telemetry. A changed run version also resets history. Executions appear on their start page with results from subsequent pages. The network, approval controls and JSON snapshot stay live.
 
 For an active provider stage, choose **Pause active role** and confirm the specific stage. The request targets only the displayed reservation. Supported local subprocess groups are interrupted at a cancellation checkpoint. A remote request may still finish and incur cost. The recorded allowance stays reserved. Check the resulting status before retrying. A completed step cannot be undone. The editor checks for interruption before applying a returned change. Intake and PR preparation stay outside this control. Use the terminal to cancel an entire run.
 

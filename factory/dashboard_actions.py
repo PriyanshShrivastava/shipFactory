@@ -1,12 +1,13 @@
 """Serialize terminal requests and paired browser decisions for a pinned local run."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import os
 import re
 import secrets
 import select
 import sys
 
-from . import engine, policy, stage_view
+from . import engine, policy, providers, stage_view
 
 
 def allowed(view):
@@ -25,6 +26,15 @@ def allowed(view):
     return actions
 
 
+def missing_key(view):
+    name = view.get("provider")
+    if name in providers.APIS and name != "local":
+        variable = providers.APIS[name][0]
+        if not os.environ.get(variable, "").strip():
+            return variable
+    return None
+
+
 def confirm(prompt):
     print(prompt, flush=True)
     if not select.select([sys.stdin], [], [], 45)[0]:
@@ -33,7 +43,10 @@ def confirm(prompt):
 
 
 class Controls:
-    def __init__(self, run_id, read, pool: ThreadPoolExecutor, checkpoint=None, preview_port=None):
+    def __init__(self, run_id, read, pool: ThreadPoolExecutor, checkpoint=None, preview_port=None, *,
+                 writable=True, manual=True):
+        self.writable = writable
+        self.manual = manual
         self.run_id = run_id
         self.read = read
         self.pool = pool
@@ -55,11 +68,15 @@ class Controls:
     def review(self, data):
         """Authenticated private POST. No document or session identifier enters the event feed."""
         if not isinstance(data, dict) or set(data) - {
-            "session", "action", "stage", "gate", "confirmed", "version", "revision", "suite", "before"
+            "session", "action", "stage", "gate", "confirmed", "version", "revision", "suite", "before", "edition", "page"
         }:
             return None
         session, action = data.get("session"), data.get("action")
         if not isinstance(session, str) or not re.fullmatch("[0-9a-f]{64}", session):
+            return None
+        if action != "read" and ("edition" in data or "page" in data):
+            return None
+        if not self.writable and action not in ("read", "lock", "earlier"):
             return None
         if action == "lock" and self.session and secrets.compare_digest(session, self.session):
             self.session = None
@@ -87,10 +104,10 @@ class Controls:
             folder = Path.cwd() / ".factory" / "runs" / self.run_id
             (folder / f".pause-{view['version']}").mkdir(mode=0o700, exist_ok=True)
             return {"requested": True}
-        if "before" in data or (self.pending is not None and not self.pending.done()):
+        if "before" in data or (action != "read" and self.pending is not None and not self.pending.done()):
             return None
         if action == "pair":
-            if set(data) != {"session", "action"}:
+            if not self.manual or set(data) != {"session", "action"}:
                 return None
             code = secrets.token_hex(3)
             self.pending = self.pool.submit(self.pair, session, code)
@@ -108,9 +125,17 @@ class Controls:
         state = self.checkpoint(self.run_id)
         if len(state["events"]) != view["version"]:
             return None
-        doc = stage_view.document(state, stage)
         if action == "read":
-            result = {"document": doc}
+            edition, page = data.get("edition", 0), data.get("page", 0)
+            choices = stage_view.editions(state, stage)
+            if (type(edition) is not int or not 0 <= edition < len(choices)
+                    or type(page) is not int or not 0 <= page <= 350):
+                return None
+            doc = stage_view.document(state, stage, key=choices[edition][0], page=page)
+            result = {"document": doc, "editions": [label for _, label in choices],
+                      "stages": stage_view.saved_stages(state)}
+            if self.writable and (variable := missing_key(view)):
+                result["requiredVariable"] = variable
             if self.preview_port and stage in {"DESIGN", "DEVELOPMENT", "QA_REPORT", "PR_READY"}:
                 result["previewPort"] = self.preview_port
             if stage == "PR_READY":
@@ -121,7 +146,9 @@ class Controls:
                         and re.fullmatch(r"https://github.com/" + re.escape(target) + r"/pull/[1-9][0-9]{0,9}", url)):
                     result["pull"] = url
             return result
-        if doc is None or engine.PLANNING.get(stage) != view["gate"]:
+        if action in ("approve", "reject") and missing_key(view):
+            return None
+        if stage_view.document(state, stage) is None or engine.PLANNING.get(stage) != view["gate"]:
             return None
         revision, test = stage_view.validate_decision(view, data)
         self.sequence += 1
@@ -139,6 +166,7 @@ class Controls:
 
     def describe(self, view):
         view["actions"] = allowed(view)
+        view["manual"] = self.manual
         view["decisions"] = self.sequence
         view["busy"] = self.pending is not None and not self.pending.done()
         view["capabilities"] = sorted(policy.SCOPED) if "revoke" in view["actions"] else []
@@ -150,12 +178,23 @@ class Controls:
                 view["action_status"] = self.pending.result()
 
     def submit(self, data):
+        if not self.writable or not isinstance(data, dict):
+            return False
+        if not self.manual:
+            session = data.get("session")
+            if (not self.session or not isinstance(session, str) or not session.isascii()
+                    or not secrets.compare_digest(self.session, session)
+                    or data.get("action") in ("approve", "reject")):
+                return False
+            data = {k: v for k, v in data.items() if k != "session"}
         if self.pending is not None and not self.pending.done():
             return False
-        if not isinstance(data, dict) or set(data) - {"action", "version", "actor", "capability"}:
+        if set(data) - {"action", "version", "actor", "capability"}:
             return False
         view = self.read(self.run_id)
         action = data.get("action")
+        if action in ("approve", "reject", "retry") and missing_key(view):
+            return False
         if action not in allowed(view) or data.get("version") != view["version"]:
             return False
         actor, capability = data.get("actor"), data.get("capability")

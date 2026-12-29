@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import tempfile
 import time
 import sys
 
@@ -280,7 +281,8 @@ def read_state(run_id):
 def register(commands):
     parser = commands.add_parser("dashboard", help="Inspect a local run in a browser (read-only by default)")
     parser.add_argument("id")
-    parser.add_argument("--controls", action="store_true", help="Enable terminal requests and optional browser pairing for planning reviews")
+    parser.add_argument("--controls", action="store_true", help="Allow confirmed planning decisions and terminal requests")
+    parser.add_argument("--no-open", action="store_true", help="Serve a summary URL only. With --controls, allow manual SSH browser pairing.")
     parser.add_argument("--preview-port", type=int, help="Link your own trusted loopback preview on this port")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--seconds", type=int, default=900)
@@ -297,29 +299,39 @@ def dispatch(args, parser):
         parser.error("Use --controls and a trusted preview port from 1 to 65535.")
     if args.controls and not sys.stdin.isatty():
         parser.error("Dashboard controls require an interactive terminal.")
-    controls = None
+    graphical = (sys.platform == "darwin" or os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+                 or os.environ.get("BROWSER"))
+    desktop = graphical and not args.no_open and sys.stdin.isatty() and not os.environ.get("SSH_CONNECTION")
 
     def snapshot():
         try:
             view = read_state(args.id)
-            if controls:
+            if args.controls:
                 controls.describe(view)
         except (OSError, ValueError, RecursionError, TypeError, KeyError, AttributeError):
             view = {"error": "Run unavailable. Check its ID, directory and checkpoint."}
         return json.dumps(view).encode("utf-8")
 
     try:
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            if args.controls:
-                from .dashboard_actions import Controls
-                controls = Controls(args.id, read_state, pool, checkpoint, args.preview_port)
-            with preview.serve(files, args.port, snapshot=snapshot,
-                               submit=controls.submit if controls else None,
-                               review=controls.review if controls else None) as server:
+        from .dashboard_actions import Controls
+        from .dashboard_launch import Launch
+        with ThreadPoolExecutor(max_workers=1) as pool, tempfile.TemporaryDirectory() as tmp:
+            controls = Controls(args.id, read_state, pool, checkpoint, args.preview_port,
+                                writable=args.controls, manual=not desktop)
+            launch = Launch(controls) if desktop else None
+            with preview.serve(files, args.port, snapshot=snapshot, launch=launch,
+                               submit=controls.submit if args.controls else None,
+                               review=controls.review if desktop or args.controls else None) as server:
                 print(f"Dashboard http://127.0.0.1:{server.server_port}/", flush=True)
                 deadline = time.monotonic() + args.seconds
+                if launch:
+                    print("Opening agent documents in your browser. The URL above shows a summary only.", flush=True)
+                    if not launch.open(tmp, server.server_port):
+                        print("Open this private file within 60 seconds:", launch.path.as_uri(), flush=True)
                 while time.monotonic() < deadline:
                     server.handle_request()
+                    if launch and launch.challenge and time.monotonic() >= launch.deadline:
+                        launch.clear()
     except KeyboardInterrupt:
         return
     except OSError:
